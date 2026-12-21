@@ -15,6 +15,11 @@ describe('search-dom', () => {
     expect(collectSegments(nodes).map((s) => s.text)).toEqual(['abcd', 'ef', 'gh']);
   });
 
+  it('searches only the summary of a closed <details>', () => {
+    const nodes = fragment('<details><summary>sum</summary>body</details><details open><summary>s2</summary>b2</details>');
+    expect(collectSegments(nodes).map((s) => s.text)).toEqual(['sum', 's2', 'b2']);
+  });
+
   it('skips hidden, ignored and placeholder elements', () => {
     const nodes = fragment(
       '<div>a<span hidden>x</span><span data-search-ignore>y</span><div class="dh-spacer">z</div>b</div>',

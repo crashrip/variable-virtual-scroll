@@ -14,6 +14,7 @@ import {
 import { DynamicHeightDirective } from '../dynamic-height.directive';
 import type { RenderedItem } from '../dynamic-height-strategy';
 import { collectBoxElements } from '../item-measurer';
+import type { SearchController } from './search-controller';
 import { findRanges, setHighlights } from './search-dom';
 import { ActiveMatch, SearchNavigator } from './search-navigator';
 import { SearchHit, normalizeQuery } from './search-text';
@@ -38,12 +39,15 @@ const MAX_SKIPPED_HITS = 50;
  *   is not changed.
  * - `next()` / `previous()` go through every match of an entry before moving on, and scroll a
  *   match deep inside a long entry into the middle of the viewport.
+ * - Implements `SearchController`, so your own search bar can drive it.
+ *
+ * For an element without virtual scrolling, use `[searchHighlight]`.
  */
 @Directive({
   selector: 'cdk-virtual-scroll-viewport[dynamicHeight][scrollSearch]',
   exportAs: 'scrollSearch',
 })
-export class ScrollSearchDirective {
+export class ScrollSearchDirective implements SearchController {
   /** The search text. Two-way: `[(scrollSearch)]="query"`. */
   readonly query = model('', { alias: 'scrollSearch' });
   /**
@@ -69,7 +73,7 @@ export class ScrollSearchDirective {
   /** The selected match (entry index and position within the entry). */
   readonly active: Signal<ActiveMatch | null> = this.activeState.asReadonly();
 
-  /** @internal */
+  /** The viewport element. */
   readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly scroller = inject(DynamicHeightDirective);
   private readonly navigator = new SearchNavigator();
@@ -205,7 +209,7 @@ export class ScrollSearchDirective {
       }
     }
     this.pendingReveal = 0;
-    const ranges = findRanges(item.nodes, this.normalized, this.caseSensitive());
+    const ranges = findRanges(item.nodes, this.normalized, this.caseSensitive(), true);
     this.navigator.setDomCount(active.index, ranges.length);
     if (ranges.length === 0) {
       // The app reported a hit the DOM does not show (e.g. collapsed text): skip it.
@@ -282,7 +286,7 @@ export class ScrollSearchDirective {
       const active = this.navigator.active;
       const caseSensitive = this.caseSensitive();
       for (const item of this.scroller.getRenderedItems()) {
-        const ranges = findRanges(item.nodes, query, caseSensitive);
+        const ranges = findRanges(item.nodes, query, caseSensitive, true);
         if (this.navigator.isHit(item.index)) this.navigator.setDomCount(item.index, ranges.length);
         if (active && item.index === active.index && ranges.length) {
           const occurrence =
@@ -306,7 +310,7 @@ export class ScrollSearchDirective {
   private renderedHits(): SearchHit[] {
     const hits: SearchHit[] = [];
     for (const item of this.scroller.getRenderedItems()) {
-      const count = findRanges(item.nodes, this.normalized, this.caseSensitive()).length;
+      const count = findRanges(item.nodes, this.normalized, this.caseSensitive(), true).length;
       if (count) hits.push({ index: item.index, count });
     }
     return hits;

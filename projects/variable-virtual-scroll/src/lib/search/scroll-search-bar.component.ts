@@ -13,27 +13,31 @@ import {
   viewChild,
 } from '@angular/core';
 import { DYNAMIC_HEIGHT_LABELS } from '../labels';
-import { ScrollSearchDirective } from './scroll-search.directive';
+import type { SearchController } from './search-controller';
 
 /** When Ctrl/Cmd+F opens the search bar instead of the browser's find. */
 export type FindShortcut = 'viewport' | 'global' | 'off';
 
 /**
- * Search bar for a `[scrollSearch]` viewport: input, "3 of 57", previous / next, close.
+ * Search bar: input, "3 of 57", previous / next, close. Works with any `SearchController`:
+ * a `[scrollSearch]` viewport or an element with `[searchHighlight]`. Each bar belongs to the
+ * search it is given, so several tables can each have their own bar.
  *
  * ```html
  * <scroll-search-bar [search]="search" [(open)]="searchOpen" />
+ * <cdk-virtual-scroll-viewport dynamicHeight scrollSearch #search="scrollSearch">…
  * ```
  *
  * Keys: Enter / Shift+Enter (also F3 / Shift+F3) = next / previous, Escape = close. With
  * `findShortcut` (default `'viewport'`), Ctrl/Cmd+F opens and focuses it when the last click
- * or focus was in the viewport or the bar; `'global'` takes over Ctrl/Cmd+F on the whole page.
+ * or focus was in the searched element or the bar; `'global'` takes over Ctrl/Cmd+F on the whole page.
  * Styles: `.dh-search-bar` in `dynamic-height.css`, colors via `--dh-*` variables.
  */
 @Component({
   selector: 'scroll-search-bar',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'dh-search-bar-host' },
+  // data-search-ignore: a bar placed inside the searched element does not find its own text.
+  host: { class: 'dh-search-bar-host', 'data-search-ignore': '' },
   template: `
     @if (open()) {
       <div class="dh-search-bar" role="search">
@@ -86,8 +90,11 @@ export type FindShortcut = 'viewport' | 'global' | 'off';
   `,
 })
 export class ScrollSearchBar {
-  /** The search of the viewport: `#search="scrollSearch"` on the viewport. */
-  readonly search = input.required<ScrollSearchDirective>();
+  /**
+   * The search this bar controls: `#search="scrollSearch"` on a viewport or
+   * `#search="searchHighlight"` on any element.
+   */
+  readonly search = input.required<SearchController>();
   /** Whether the bar is shown. Ctrl/Cmd+F opens it, Escape and the close button close it. */
   readonly open = model(false);
   /** When Ctrl/Cmd+F opens the bar (see the class description). */
@@ -96,7 +103,7 @@ export class ScrollSearchBar {
   protected readonly labels = inject(DYNAMIC_HEIGHT_LABELS);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly input = viewChild<ElementRef<HTMLInputElement>>('input');
-  /** Whether the last pointer press or focus was inside the viewport or the bar. */
+  /** Whether the last pointer press or focus was inside the searched element or the bar. */
   private interactedInside = false;
   /** Element that had the focus before Ctrl+F, focused again on close. */
   private returnFocus: HTMLElement | null = null;
@@ -204,7 +211,7 @@ export class ScrollSearchBar {
 
   /**
    * Gives the focus back after closing, but only if it was in the bar (or got lost with it).
-   * Falls back to the viewport when the element that had the focus is gone.
+   * Falls back to the searched element when the element that had the focus is gone.
    */
   private restoreFocus(): void {
     const doc = this.host.ownerDocument;
@@ -216,9 +223,9 @@ export class ScrollSearchBar {
       target.focus({ preventScroll: true });
       return;
     }
-    const viewport = this.search().host;
-    if (!viewport.hasAttribute('tabindex')) viewport.setAttribute('tabindex', '-1');
-    viewport.focus({ preventScroll: true });
+    const searched = this.search().host;
+    if (!searched.hasAttribute('tabindex')) searched.setAttribute('tabindex', '-1');
+    searched.focus({ preventScroll: true });
   }
 
   protected onKeydown(e: KeyboardEvent): void {

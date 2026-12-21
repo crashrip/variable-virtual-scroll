@@ -281,13 +281,45 @@ readonly hits = computed(() => findHits(this.rows(), this.query(), (row) => `${r
 - **`searchPending`**: `true` while the app is still searching (for example millions of rows in chunks, or on a server). The bar then shows "Searching…" instead of "No matches".
 - Without `searchHits` (`null`) the library only searches the rendered items.
 - Case is ignored unless `searchCaseSensitive` is set; pass the same option to `findHits(…, { caseSensitive })`. Runs of spaces and line breaks count as one space. Matches span inline elements (`<b>`) but not cell or block boundaries.
-- Elements with the attribute **`data-search-ignore`** (buttons, icons) are not searched.
+- Elements with the attribute **`data-search-ignore`** (buttons, icons) are not searched, nor is text the user cannot see (`display: none`, `visibility: hidden`, a closed `<details>`).
 - A new query starts at the first match from the first visible item. A jump centers the match and only scrolls if it is not visible already.
 - New `searchHits` for the same query (more data loaded, hits arriving in chunks) keep the selected match and do not scroll. Hits beyond the loaded data are skipped while navigating.
 
-**Search bar `<scroll-search-bar>`:** input, counter, ↑/↓ buttons, close button. `Enter`/`Shift+Enter` and `F3` jump forward/back, `Esc` closes and removes the highlighting. Inputs: `[search]` (the `ScrollSearchDirective`), `[(open)]`, and `findShortcut`: `'viewport'` (default; Ctrl/Cmd+F opens the bar when focus is in the viewport or the bar), `'global'` (takes over Ctrl/Cmd+F for the whole page) or `'off'`.
+**Search bar `<scroll-search-bar>`:** input, counter, ↑/↓ buttons, close button. `Enter`/`Shift+Enter` and `F3` jump forward/back, `Esc` closes and removes the highlighting. Inputs: `[search]` (a `[scrollSearch]` or `[searchHighlight]`), `[(open)]`, and `findShortcut`: `'viewport'` (default; Ctrl/Cmd+F opens the bar when focus is in the searched element or the bar), `'global'` (takes over Ctrl/Cmd+F for the whole page) or `'off'`.
 
-**Your own UI:** the directive (`exportAs: 'scrollSearch'`) offers the signals `total`, `position` and `active` (`{ index, occurrence }`) and the methods `next()`, `previous()` and `clear()`.
+**Your own search bar:** both searches (`[scrollSearch]` and `[searchHighlight]`, see below) implement `SearchController`: the signals `query` (settable), `total`, `position` and `pending`, the methods `next()`, `previous()` and `clear()`, and `host` (the searched element). Link your bar to a table through the template reference; each table can have its own bar:
+
+```html
+<div role="search">
+  <input [value]="s.query()" (input)="s.query.set($any($event.target).value)"
+         (keydown.enter)="s.next()" (keydown.shift.enter)="s.previous()" (keydown.escape)="s.clear()" />
+  @if (s.total()) { {{ s.position() }} of {{ s.total() }} } @else if (s.query()) { No matches }
+  <button (click)="s.previous()">Previous</button>
+  <button (click)="s.next()">Next</button>
+</div>
+<cdk-virtual-scroll-viewport dynamicHeight scrollSearch #s="scrollSearch">…</cdk-virtual-scroll-viewport>
+```
+
+`[scrollSearch]` also offers `active` (`{ index, occurrence }`). Put a component that takes a `SearchController` input in front of several tables to reuse your bar.
+
+### Search in any element (`[searchHighlight]`)
+
+For content without virtual scrolling (a normal table, a list, a block of text), `searchHighlight` does the same in the browser DOM. It only searches and highlights text **inside its element**; other parts of the page are not touched, and several elements can be searched independently at the same time.
+
+```html
+<scroll-search-bar [search]="tableSearch" [(open)]="searchOpen" />
+<table searchHighlight #tableSearch="searchHighlight">…</table>
+
+<!-- or with your own query signal -->
+<section [(searchHighlight)]="query" #notes="searchHighlight">…</section>
+```
+
+- Write `searchHighlight` without brackets when a search bar sets the query; `[(searchHighlight)]="query"` binds it to your own signal.
+- Ignores upper and lower case (`searchCaseSensitive` to change that).
+- Skips text the user cannot see: `display: none`, `visibility: hidden`, `hidden`, the content of a closed `<details>`, form fields and `data-search-ignore`.
+- `next()`/`previous()` select a match and scroll it into view, centered, in every scroll container around it and in the window. A new query selects the first match from the visible area on.
+- Text that changes later (new rows, an opened `<details>`, changed bindings) is searched again; the selected match stays.
+- All data must be in the DOM. For a `[dynamicHeight]` viewport, use `[scrollSearch]`, which also finds items that are not rendered.
 
 **Highlighting** uses the [CSS Custom Highlight API](https://developer.mozilla.org/docs/Web/API/CSS_Custom_Highlight_API) (Chrome/Edge 105+, Safari 17.2+, Firefox 140+) and does not change the DOM. Older browsers still jump and count, just without highlighting. Colors: `--dh-search-bg`, `--dh-search-color`, `--dh-search-current-bg`, `--dh-search-current-color`. The highlights are named `dh-search` and `dh-search-current`; style them yourself with `::highlight(dh-search)`. The bar can be adjusted with `--dh-search-bar-bg`, `--dh-search-bar-border`, `--dh-search-bar-color` and `--dh-search-input-width`.
 

@@ -14,11 +14,12 @@ import {
 } from 'variable-virtual-scroll';
 import { DemoState, FakeServer, LazyRows, Row, rowText, searchRows, sortOrder } from './data';
 import { DemoCards } from './demo-cards';
+import { DemoStatic } from './demo-static';
 import { DemoTable } from './demo-table';
 import { ContentsRowComponent, TrRowComponent } from './row-components';
 
 type Variant = 'template' | 'component' | 'contents';
-type View = 'table' | 'cards' | 'infinite';
+type View = 'table' | 'cards' | 'infinite' | 'static';
 
 /** Rows the simulated server has in the "load on demand" view. */
 const SERVER_TOTAL = 2_000;
@@ -26,7 +27,7 @@ const PAGE_SIZE = 100;
 
 @Component({
   selector: 'app-root',
-  imports: [DemoTable, DemoCards, NgComponentOutlet, CurrencyPipe, FormsModule, DYNAMIC_HEIGHT_COLUMNS],
+  imports: [DemoTable, DemoCards, DemoStatic, NgComponentOutlet, CurrencyPipe, FormsModule, DYNAMIC_HEIGHT_COLUMNS],
   templateUrl: './app.html',
 })
 export class App {
@@ -35,6 +36,7 @@ export class App {
     { value: 'table', label: 'Tabelle' },
     { value: 'cards', label: 'Karten-Liste' },
     { value: 'infinite', label: 'Nachladen' },
+    { value: 'static', label: 'Ohne Virtual Scroll' },
   ];
   protected readonly view = signal<View>('table');
   protected readonly sizes = [1_000, 100_000, 1_000_000, 5_000_000];
@@ -164,7 +166,7 @@ export class App {
         // Old hits belong to the old query or order.
         this.hits.set([]);
         this.searchProgress.set(null);
-        if (!query || view === 'infinite') {
+        if (!query || view === 'infinite' || view === 'static') {
           return;
         }
         this.searchProgress.set(0);

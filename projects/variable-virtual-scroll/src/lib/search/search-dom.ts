@@ -22,7 +22,8 @@ const SKIP = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'TEXTAREA', 'IN
 
 /**
  * Splits the text of `nodes` (the root nodes of one rendered item) into segments. Skipped:
- * elements with `hidden`, with `data-search-ignore` and the library's placeholders.
+ * elements with `hidden`, with `data-search-ignore`, the content of a closed `<details>` (except
+ * its `<summary>`) and the library's placeholders.
  */
 export function collectSegments(nodes: readonly Node[]): TextSegment[] {
   const segments: TextSegment[] = [];
@@ -52,7 +53,12 @@ export function collectSegments(nodes: readonly Node[]): TextSegment[] {
     }
     const boundary = BOUNDARY.has(el.tagName);
     if (boundary) close();
-    for (let child = el.firstChild; child; child = child.nextSibling) walk(child);
+    // A closed <details> shows only its <summary>.
+    const closedDetails = el.tagName === 'DETAILS' && !(el as HTMLDetailsElement).open;
+    for (let child = el.firstChild; child; child = child.nextSibling) {
+      if (closedDetails && (child as Element).tagName !== 'SUMMARY') continue;
+      walk(child);
+    }
     if (boundary) close();
   };
   for (const node of nodes) walk(node);
@@ -60,8 +66,17 @@ export function collectSegments(nodes: readonly Node[]): TextSegment[] {
   return segments;
 }
 
-/** Ranges of all matches of the normalized `query` (see `normalizeQuery`) in `nodes`, in DOM order. */
-export function findRanges(nodes: readonly Node[], query: string, caseSensitive = false): Range[] {
+/**
+ * Ranges of all matches of the normalized `query` (see `normalizeQuery`) in `nodes`, in DOM order.
+ * With `visibleOnly`, matches the user cannot see (`display: none`, `visibility: hidden`, a
+ * closed `<details>`) are left out.
+ */
+export function findRanges(
+  nodes: readonly Node[],
+  query: string,
+  caseSensitive = false,
+  visibleOnly = false,
+): Range[] {
   const ranges: Range[] = [];
   if (!query) return ranges;
   for (const segment of collectSegments(nodes)) {
@@ -70,10 +85,60 @@ export function findRanges(nodes: readonly Node[], query: string, caseSensitive 
       const from = normalized.map[start];
       const to = normalized.map[end - 1] + 1;
       const range = createRange(segment, from, to);
-      if (range) ranges.push(range);
+      if (range && (!visibleOnly || isRangeVisible(range))) ranges.push(range);
     }
   }
   return ranges;
+}
+
+/**
+ * Whether the text of `range` is rendered and not `visibility: hidden`. Without layout APIs
+ * (server, tests) every range counts as visible.
+ */
+export function isRangeVisible(range: Range): boolean {
+  if (typeof range.getClientRects === 'function' && range.getClientRects().length === 0) return false;
+  let el = range.startContainer.parentElement;
+  const win = el?.ownerDocument.defaultView;
+  if (!el || !win) return true;
+  // `display: contents` has no box of its own, and checkVisibility() reports it as hidden.
+  while (el.parentElement && win.getComputedStyle(el).display === 'contents') el = el.parentElement;
+  const check = (el as Element & { checkVisibility?: (options?: object) => boolean }).checkVisibility;
+  if (typeof check === 'function') {
+    return check.call(el, { visibilityProperty: true, checkVisibilityCSS: true });
+  }
+  return win.getComputedStyle(el).visibility !== 'hidden';
+}
+
+/**
+ * Scrolls every scroll container around `range`, and the window, so that the range is visible:
+ * centered where it is not fully visible yet, untouched where it is.
+ */
+export function scrollRangeIntoView(range: Range): void {
+  const start = range.startContainer;
+  const doc = start.ownerDocument;
+  const win = doc?.defaultView;
+  if (!doc || !win || typeof range.getBoundingClientRect !== 'function') return;
+  for (let el = start.parentElement; el && el !== doc.body && el !== doc.documentElement; el = el.parentElement) {
+    const style = win.getComputedStyle(el);
+    const scrollY = /auto|scroll|overlay/.test(style.overflowY) && el.scrollHeight > el.clientHeight;
+    const scrollX = /auto|scroll|overlay/.test(style.overflowX) && el.scrollWidth > el.clientWidth;
+    if (!scrollY && !scrollX) continue;
+    const rect = range.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    const top = box.top + el.clientTop;
+    const left = box.left + el.clientLeft;
+    if (scrollY && (rect.top < top || rect.bottom > top + el.clientHeight)) {
+      el.scrollTop += rect.top - top - (el.clientHeight - rect.height) / 2;
+    }
+    if (scrollX && (rect.left < left || rect.right > left + el.clientWidth)) {
+      el.scrollLeft += rect.left - left - (el.clientWidth - rect.width) / 2;
+    }
+  }
+  const rect = range.getBoundingClientRect();
+  const view = doc.documentElement;
+  const dy = rect.top < 0 || rect.bottom > view.clientHeight ? rect.top - (view.clientHeight - rect.height) / 2 : 0;
+  const dx = rect.left < 0 || rect.right > view.clientWidth ? rect.left - (view.clientWidth - rect.width) / 2 : 0;
+  if (dx || dy) win.scrollBy({ left: dx, top: dy, behavior: 'instant' });
 }
 
 function createRange(segment: TextSegment, from: number, to: number): Range | null {

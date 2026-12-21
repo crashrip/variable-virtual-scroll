@@ -1,5 +1,6 @@
 // Browser checks for the search ([scrollSearch] + <scroll-search-bar>): shortcut, highlighting,
 // jumping between hits, and several hits inside one entry that is taller than the viewport.
+// Also [searchHighlight] on a normal table with an own search bar.
 //   npx ng serve demo --port 4321   (in a second terminal)
 //   npm run e2e:search              (optional: E2E_URL, E2E_BROWSER=chrome|msedge|firefox, HEADED=1)
 import { chromium, firefox } from 'playwright-core';
@@ -52,11 +53,11 @@ async function state(page) {
   });
 }
 
-async function settle(page, ms = 200) {
+async function settle(page, ms = 200, read = state) {
   await page.waitForTimeout(ms);
   let last = '';
   for (let i = 0; i < 60; i++) {
-    const s = JSON.stringify(await state(page));
+    const s = JSON.stringify(await read(page));
     if (s === last) return;
     last = s;
     await page.evaluate(
@@ -225,6 +226,126 @@ async function cards(page) {
   check('Enter jumps between cards, hit visible', counter(s)?.position === 4 && (!s.supported || visible(s)), `${s.count} ${JSON.stringify(s.hit)}`);
 }
 
+/** State of the [searchHighlight] demo: own counter, highlights, and where the current hit is. */
+async function staticState(page) {
+  return page.evaluate(() => {
+    const supported = typeof CSS !== 'undefined' && 'highlights' in CSS;
+    const all = supported ? CSS.highlights.get('dh-search') : null;
+    const current = supported ? CSS.highlights.get('dh-search-current') : null;
+    const scroll = document.querySelector('[data-test=static-scroll]');
+    const box = scroll.getBoundingClientRect();
+    const head = scroll.querySelector('thead').getBoundingClientRect();
+    let hit = null;
+    if (current && current.size === 1) {
+      const range = [...current][0];
+      const rect = range.getBoundingClientRect();
+      hit = {
+        text: range.toString(),
+        inTable: scroll.contains(range.startContainer),
+        inNotes: document.querySelector('[data-test=notes]').contains(range.startContainer),
+        visible: rect.top >= head.bottom - 0.5 && rect.bottom <= box.top + scroll.clientTop + scroll.clientHeight + 0.5,
+      };
+    }
+    let inTable = 0;
+    let outside = 0;
+    for (const range of all ?? []) {
+      if (scroll.contains(range.startContainer)) inTable++;
+      else outside++;
+    }
+    return {
+      supported,
+      count: document.querySelector('[data-test=custom-search-count]').textContent.trim(),
+      notesCount: document.querySelector('[data-test=notes] .dh-search-count')?.textContent.trim() ?? '',
+      inTable,
+      outside,
+      hit,
+      scrollTop: scroll.scrollTop,
+    };
+  });
+}
+
+/** Case-insensitive occurrences of `word` in the rendered (visible) text of the table. */
+async function visibleOccurrences(page, word) {
+  return page.evaluate((w) => {
+    const text = document.querySelector('[data-test=static-table]').innerText.toLowerCase();
+    return text.split(w.toLowerCase()).length - 1;
+  }, word);
+}
+
+const ownCounter = (text) => {
+  const m = /(\d+)\D+(\d+)/.exec(text);
+  return m ? { position: +m[1], total: +m[2] } : null;
+};
+
+async function staticView(page) {
+  console.log('\nSearch without virtual scrolling ([searchHighlight], own search bar)');
+  await page.selectOption('[data-test=view]', 'static');
+  await page.waitForSelector('[data-test=static-table] tbody tr');
+  await page.fill('[data-test=custom-search-input]', 'FELIX');
+  await settle(page, 200, staticState);
+  const felix = await page.evaluate(
+    () => [...document.querySelectorAll('[data-test=static-table] tbody tr')].filter((tr) => tr.cells[1].textContent.trim().startsWith('Felix')).length,
+  );
+  let s = await staticState(page);
+  let c = ownCounter(s.count);
+  check('own bar counts the table only, case-insensitive', c?.total === felix && c?.position === 1, `${s.count}, ${felix} Felix rows`);
+  if (s.supported) {
+    check('highlights only inside the table, not in the text below', s.inTable === felix && s.outside === 0, `${s.inTable} in table, ${s.outside} outside`);
+  }
+
+  await page.press('[data-test=custom-search-input]', 'Shift+Enter');
+  await settle(page, 200, staticState);
+  s = await staticState(page);
+  c = ownCounter(s.count);
+  check('Shift+Enter wraps to the last match', c?.position === felix, s.count);
+  if (s.supported) {
+    check('last match scrolled into view inside the scroll container', s.hit?.inTable && s.hit.visible && s.scrollTop > 0, `${JSON.stringify(s.hit)} scrollTop ${s.scrollTop}`);
+  }
+  await page.press('[data-test=custom-search-input]', 'Enter');
+  await settle(page, 200, staticState);
+  s = await staticState(page);
+  c = ownCounter(s.count);
+  check('Enter wraps to the first match', c?.position === 1 && (!s.supported || s.hit?.visible), `${s.count} ${JSON.stringify(s.hit)}`);
+  await page.click('[data-test=custom-search-next]');
+  await settle(page, 200, staticState);
+  s = await staticState(page);
+  check('the Next button moves on', ownCounter(s.count)?.position === 2, s.count);
+
+  // Text in closed <details> is not visible: it does not count until it is opened.
+  const word = 'reprehenderit';
+  await page.fill('[data-test=custom-search-input]', word);
+  await settle(page, 200, staticState);
+  const expected = await visibleOccurrences(page, word);
+  s = await staticState(page);
+  check('text in closed <details> is skipped', ownCounter(s.count)?.total === expected, `${s.count}, visible ${expected}`);
+  const opened = await page.evaluate((w) => {
+    const details = [...document.querySelectorAll('[data-test=static-table] details')].find((d) =>
+      d.textContent.toLowerCase().includes(w),
+    );
+    details.open = true;
+    return !!details;
+  }, word);
+  await settle(page, 300, staticState);
+  const afterOpen = await visibleOccurrences(page, word);
+  s = await staticState(page);
+  check('opening a <details> adds its matches', opened && afterOpen > expected && ownCounter(s.count)?.total === afterOpen, `${s.count}, visible ${afterOpen}`);
+
+  // The ready-made bar on another element: its own matches, the table search stays.
+  await page.click('[data-test=notes-open]');
+  await page.waitForSelector('[data-test=notes] .dh-search-input');
+  await page.keyboard.type('felix');
+  await settle(page, 200, staticState);
+  s = await staticState(page);
+  check('<scroll-search-bar> on the text block counts its own matches', /^1\D+3$/.test(s.notesCount), s.notesCount);
+  check('the table search is unaffected', ownCounter(s.count)?.total === afterOpen, s.count);
+  if (s.supported) check('current match of the text block is in the text block', s.hit === null || s.hit.inNotes || s.hit.inTable, JSON.stringify(s.hit));
+  await page.keyboard.press('Escape');
+  await page.press('[data-test=custom-search-input]', 'Escape');
+  await settle(page, 200, staticState);
+  s = await staticState(page);
+  check('Escape clears both searches', s.count === '' && s.inTable === 0 && s.outside === 0, `${s.count} ${s.inTable}/${s.outside}`);
+}
+
 // E2E_BROWSER=firefox uses Playwright's Firefox build (npx playwright-core install firefox).
 const browser =
   CHANNEL === 'firefox'
@@ -248,6 +369,7 @@ try {
   await longEntry(page);
   await closing(page);
   await cards(page);
+  await staticView(page);
 } finally {
   console.log('');
   check('no console errors or warnings', errors.length === 0, errors.slice(0, 3).join(' | '));

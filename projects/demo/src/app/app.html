@@ -10,7 +10,7 @@
     </select>
   </label>
 
-  @if (view() !== 'infinite') {
+  @if (view() === 'table' || view() === 'cards') {
     <label>
       Rows
       <!-- [selected] on the options: [value] on the select would be applied before @for creates them. -->
@@ -62,22 +62,24 @@
     <button (click)="resetLoaded()" data-test="reset-loaded">Neu laden</button>
   }
 
-  <label>
-    Jump to index
-    <input
-      type="number"
-      [ngModel]="jumpTo()"
-      (ngModelChange)="jumpTo.set($event)"
-      min="0"
-      data-test="jump-input"
-    />
-  </label>
-  <label
-    ><input type="checkbox" [ngModel]="smooth()" (ngModelChange)="smooth.set($event)" />
-    smooth</label
-  >
-  <button (click)="jump()" data-test="jump">Go</button>
-  @if (view() !== 'infinite') {
+  @if (view() !== 'static') {
+    <label>
+      Jump to index
+      <input
+        type="number"
+        [ngModel]="jumpTo()"
+        (ngModelChange)="jumpTo.set($event)"
+        min="0"
+        data-test="jump-input"
+      />
+    </label>
+    <label
+      ><input type="checkbox" [ngModel]="smooth()" (ngModelChange)="smooth.set($event)" />
+      smooth</label
+    >
+    <button (click)="jump()" data-test="jump">Go</button>
+  }
+  @if (view() === 'table' || view() === 'cards') {
     <button (click)="reverse()" data-test="reverse">Reverse order</button>
   }
   @if (view() === 'table') {
@@ -135,6 +137,9 @@
         >
       }
     </demo-cards>
+  }
+  @case ('static') {
+    <demo-static />
   }
   @case ('infinite') {
     @if (infiniteDisplay() === 'table') {

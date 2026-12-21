@@ -176,3 +176,55 @@ table.grid {
   color: #3730a3;
   border-radius: 6px;
 }
+
+/* "Ohne Virtual Scroll": a normal table in a scroll container and a text block. */
+demo-static {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+  padding: 0 16px 16px;
+}
+.static-block h2 {
+  margin: 8px 0;
+  font-size: 15px;
+}
+.custom-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+.custom-search input {
+  width: 240px;
+}
+.custom-search-count {
+  min-width: 120px;
+  font-size: 12px;
+  color: #4b5563;
+}
+.static-scroll {
+  height: 360px;
+  overflow: auto;
+  border: 1px solid #d1d5db;
+}
+.static-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.static-table th {
+  position: sticky;
+  top: 0;
+  background: #f9fafb;
+  text-align: left;
+}
+.static-table th,
+.static-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid #e5e7eb;
+  vertical-align: top;
+}
+.notes {
+  max-width: 900px;
+}

@@ -4,7 +4,24 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
-## [0.1.0] - unreleased
+## [Unreleased]
+
+### Added
+
+- `[searchHighlight]`: find and highlight in any element without virtual scrolling (a normal
+  table, a list, text). Searches only inside its element, skips invisible text, scrolls the
+  selected match into view in scroll containers and the window.
+- `SearchController`: the common API of `[scrollSearch]` and `[searchHighlight]` for your own
+  search bar. `<scroll-search-bar>` accepts either.
+
+### Changed
+
+- The search skips text the user cannot see (`display: none`, `visibility: hidden`, the content of
+  a closed `<details>`), also in `[scrollSearch]`.
+- `<scroll-search-bar>` has `data-search-ignore`, so a bar inside the searched element does not
+  find its own text.
+
+## [0.1.0] - 2026-12-21
 
 First public release.
 

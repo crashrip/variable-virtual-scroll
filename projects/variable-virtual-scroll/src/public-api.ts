@@ -11,6 +11,7 @@ import { DynamicHeightDirective } from './lib/dynamic-height.directive';
 import { LoadingRowDirective } from './lib/loading-row.directive';
 import { ScrollSearchBar } from './lib/search/scroll-search-bar.component';
 import { ScrollSearchDirective } from './lib/search/scroll-search.directive';
+import { SearchHighlightDirective } from './lib/search/search-highlight.directive';
 import { VirtualForObserver } from './lib/virtual-for-observer.directive';
 
 // ------------------------------------------------------------------ virtual scrolling
@@ -74,10 +75,11 @@ export {
 } from './lib/search/search-text';
 export { type ActiveMatch } from './lib/search/search-navigator';
 export { type FindShortcut } from './lib/search/scroll-search-bar.component';
-export { ScrollSearchDirective, ScrollSearchBar };
+export { type SearchController, type SearchQuery } from './lib/search/search-controller';
+export { ScrollSearchDirective, SearchHighlightDirective, ScrollSearchBar };
 
 /**
- * Find across all data with highlighting: `[scrollSearch]` on the viewport and the optional
- * `<scroll-search-bar>`.
+ * Find with highlighting: `[scrollSearch]` on a `[dynamicHeight]` viewport (all data),
+ * `[searchHighlight]` on any other element, and the optional `<scroll-search-bar>`.
  */
-export const DYNAMIC_HEIGHT_SEARCH = [ScrollSearchDirective, ScrollSearchBar] as const;
+export const DYNAMIC_HEIGHT_SEARCH = [ScrollSearchDirective, SearchHighlightDirective, ScrollSearchBar] as const;

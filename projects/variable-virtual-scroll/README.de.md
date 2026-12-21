@@ -271,13 +271,45 @@ readonly hits = computed(() => findHits(this.rows(), this.query(), (row) => `${r
 - **`searchPending`**: `true`, solange die App noch sucht (z. B. bei Millionen Zeilen in Etappen oder per Server). Die Leiste zeigt dann „Searching…“ statt „No matches“.
 - Ohne `searchHits` (`null`) sucht die Library nur in den gerenderten Einträgen.
 - Groß-/Kleinschreibung wird ignoriert, außer mit `searchCaseSensitive`; dieselbe Option an `findHits(…, { caseSensitive })` übergeben. Mehrere Leerzeichen und Zeilenumbrüche gelten als ein Leerzeichen. Treffer gehen über Inline-Elemente hinweg (`<b>`), aber nicht über Zellen- oder Blockgrenzen.
-- Elemente mit dem Attribut **`data-search-ignore`** (z. B. Buttons, Icons) werden nicht durchsucht.
+- Elemente mit dem Attribut **`data-search-ignore`** (z. B. Buttons, Icons) werden nicht durchsucht, ebenso wenig Text, den der Nutzer nicht sieht (`display: none`, `visibility: hidden`, ein geschlossenes `<details>`).
 - Ein neuer Suchbegriff beginnt beim ersten Treffer ab dem ersten sichtbaren Eintrag. Ein Sprung zentriert den Treffer und scrollt nur, wenn er nicht schon sichtbar ist.
 - Neue `searchHits` zum selben Suchbegriff (nachgeladene Daten, Treffer in Etappen) behalten den ausgewählten Treffer und scrollen nicht. Treffer jenseits der geladenen Daten werden beim Navigieren übersprungen.
 
-**Suchleiste `<scroll-search-bar>`:** Eingabefeld, Zähler, Pfeile ↑/↓, Schließen. `Enter`/`Shift+Enter` und `F3` springen weiter/zurück, `Esc` schließt und entfernt die Markierung. Inputs: `[search]` (die `ScrollSearchDirective`), `[(open)]`, `findShortcut`: `'viewport'` (Default; Strg/Cmd+F öffnet die Leiste, wenn der Fokus im Viewport oder in der Leiste liegt), `'global'` (fängt Strg/Cmd+F seitenweit ab) oder `'off'`.
+**Suchleiste `<scroll-search-bar>`:** Eingabefeld, Zähler, Pfeile ↑/↓, Schließen. `Enter`/`Shift+Enter` und `F3` springen weiter/zurück, `Esc` schließt und entfernt die Markierung. Inputs: `[search]` (ein `[scrollSearch]` oder `[searchHighlight]`), `[(open)]`, `findShortcut`: `'viewport'` (Default; Strg/Cmd+F öffnet die Leiste, wenn der Fokus im durchsuchten Element oder in der Leiste liegt), `'global'` (fängt Strg/Cmd+F seitenweit ab) oder `'off'`.
 
-**Eigene Oberfläche:** Die Direktive (`exportAs: 'scrollSearch'`) bietet die Signale `total`, `position` und `active` (`{ index, occurrence }`) sowie die Methoden `next()`, `previous()` und `clear()`.
+**Eigene Suchleiste:** Beide Suchen (`[scrollSearch]` und `[searchHighlight]`, siehe unten) erfüllen `SearchController`: die Signale `query` (setzbar), `total`, `position` und `pending`, die Methoden `next()`, `previous()` und `clear()` sowie `host` (das durchsuchte Element). Die eigene Leiste wird über die Template-Referenz mit der Tabelle verknüpft; jede Tabelle kann ihre eigene Leiste haben:
+
+```html
+<div role="search">
+  <input [value]="s.query()" (input)="s.query.set($any($event.target).value)"
+         (keydown.enter)="s.next()" (keydown.shift.enter)="s.previous()" (keydown.escape)="s.clear()" />
+  @if (s.total()) { {{ s.position() }} von {{ s.total() }} } @else if (s.query()) { Keine Treffer }
+  <button (click)="s.previous()">Zurück</button>
+  <button (click)="s.next()">Weiter</button>
+</div>
+<cdk-virtual-scroll-viewport dynamicHeight scrollSearch #s="scrollSearch">…</cdk-virtual-scroll-viewport>
+```
+
+`[scrollSearch]` bietet zusätzlich `active` (`{ index, occurrence }`). Um die eigene Leiste für mehrere Tabellen wiederzuverwenden, eine Komponente mit einem `SearchController`-Input bauen.
+
+### Suche in beliebigen Elementen (`[searchHighlight]`)
+
+Für Inhalte ohne Virtual Scroll (normale Tabelle, Liste, Textblock) macht `searchHighlight` dasselbe im DOM des Browsers. Durchsucht und markiert wird nur Text **innerhalb des eigenen Elements**; der Rest der Seite bleibt unberührt, und mehrere Elemente lassen sich gleichzeitig unabhängig durchsuchen.
+
+```html
+<scroll-search-bar [search]="tableSearch" [(open)]="searchOpen" />
+<table searchHighlight #tableSearch="searchHighlight">…</table>
+
+<!-- oder mit eigenem Signal für den Suchbegriff -->
+<section [(searchHighlight)]="query" #notes="searchHighlight">…</section>
+```
+
+- `searchHighlight` ohne Klammern schreiben, wenn eine Suchleiste den Begriff setzt; `[(searchHighlight)]="query"` bindet ein eigenes Signal.
+- Groß- und Kleinschreibung werden ignoriert (`searchCaseSensitive` ändert das).
+- Übersprungen wird Text, den der Nutzer nicht sieht: `display: none`, `visibility: hidden`, `hidden`, der Inhalt eines geschlossenen `<details>`, Formularfelder und `data-search-ignore`.
+- `next()`/`previous()` wählen einen Treffer und scrollen ihn mittig ins Bild, in allen Scroll-Containern darum herum und im Fenster. Ein neuer Suchbegriff wählt den ersten Treffer ab dem sichtbaren Bereich.
+- Text, der sich später ändert (neue Zeilen, ein aufgeklapptes `<details>`, geänderte Bindings), wird neu durchsucht; der gewählte Treffer bleibt.
+- Alle Daten müssen im DOM sein. Für einen `[dynamicHeight]`-Viewport `[scrollSearch]` nehmen, das auch nicht gerenderte Einträge findet.
 
 **Highlighting** nutzt die [CSS Custom Highlight API](https://developer.mozilla.org/docs/Web/API/CSS_Custom_Highlight_API) (Chrome/Edge ab 105, Safari ab 17.2, Firefox ab 140) und ändert das DOM nicht. Ältere Browser springen und zählen trotzdem, nur ohne Markierung. Farben: `--dh-search-bg`, `--dh-search-color`, `--dh-search-current-bg`, `--dh-search-current-color`. Die Highlights heißen `dh-search` und `dh-search-current`, für eigenes CSS mit `::highlight(dh-search)`. Die Leiste lässt sich über `--dh-search-bar-bg`, `--dh-search-bar-border`, `--dh-search-bar-color` und `--dh-search-input-width` anpassen.
 
