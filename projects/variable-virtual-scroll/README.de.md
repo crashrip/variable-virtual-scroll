@@ -1,0 +1,360 @@
+# variable-virtual-scroll
+
+English: [README.md](README.md) · Installation: `npm install variable-virtual-scroll`, dann `node_modules/variable-virtual-scroll/styles/dynamic-height.css` in die `styles` der `angular.json` aufnehmen (oder `@import 'variable-virtual-scroll/styles/dynamic-height.css';` in einem globalen Stylesheet).
+
+Virtual-Scroll-Strategy für `cdk-virtual-scroll-viewport` (Angular 21, CDK 21), deren Zeilen **unterschiedlich und vorab unbekannt hoch** sind. Ausgelegt ist sie auf **native Tabellen und Listen (z. B. Karten) mit Millionen Einträgen**.
+
+- Die Zeilenhöhen werden nach dem Rendern gemessen. Für ungemessene Zeilen gilt eine Schätzung, die sich dem gemessenen Durchschnitt anpasst.
+- Die Zeilen brauchen **kein Markup**. Sie dürfen aus `ng-template` + `ngTemplateOutlet` oder aus `ngComponentOutlet` stammen, auch aus einem anderen Template oder einer anderen Komponente. Ein Item darf aus mehreren `<tr>` bestehen, z. B. aus einer Zeile mit aufklappbarer Detailzeile.
+- Offsets, Lookups und Updates laufen in O(log n), pro Frame gibt es keine O(n)-Arbeit.
+- **Scroll-Anker:** Sichtbarer Inhalt springt nicht, wenn darüber liegende Zeilen gemessen werden oder ihre Höhe ändern.
+- **Mehr als das Browser-Limit:** Browser begrenzen die Höhe eines Elements (Chrome ~33,5 Mio. px, Firefox ~17,9 Mio. px). Höherer Inhalt wird auf maximal 8 Mio. px komprimiert und bleibt komplett erreichbar. Das liegt auch unter der Grenze, ab der Firefox einen Sticky-Header verliert (~8,95 Mio. px Scrollposition). Mausrad, Touch und Tastatur scrollen trotzdem 1:1, nur die Scrollbar wird proportional abgebildet.
+- Funktionierender **Sticky-Header** trotz des `translateY` des CDK.
+- Optional: **Spalten** ändern, verschieben und sortieren, **Nachladen** kurz vor dem Ende mit Lade-Zeile, **Suche** mit Highlighting wie Strg+F (auch mehrere Treffer in einem sehr langen Eintrag), fertige Suchleiste.
+
+Inhalt: [Verwendung](#verwendung) · [Listen und Karten](#listen-und-karten) · [Spalten](#spalten-breite-reihenfolge-sortierung) · [Nachladen](#nachladen) · [Suche](#suche) · [Texte und Sprache](#texte-und-sprache) · [Inputs](#inputs-cdk-virtual-scroll-viewportdynamicheight) · [API](#api-exportas-dynamicheight-oder-viewchilddynamicheightdirective)
+
+## Verwendung
+
+```ts
+import { ScrollingModule } from '@angular/cdk/scrolling';
+import { NgTemplateOutlet } from '@angular/common';
+import { DYNAMIC_HEIGHT } from 'variable-virtual-scroll';
+
+@Component({
+  selector: 'app-table',
+  imports: [ScrollingModule, NgTemplateOutlet, DYNAMIC_HEIGHT],
+  template: `
+    <cdk-virtual-scroll-viewport dynamicHeight [estimatedRowHeight]="48" class="viewport">
+      <table class="grid">
+        <thead class="dh-sticky">
+          <ng-container *ngTemplateOutlet="headerTemplate()" />
+        </thead>
+        <tbody>
+          <ng-container *cdkVirtualFor="let row of rows(); let i = index; trackBy: trackById">
+            <ng-container *ngTemplateOutlet="rowTemplate(); context: { $implicit: row, index: i }" />
+          </ng-container>
+        </tbody>
+      </table>
+    </cdk-virtual-scroll-viewport>
+  `,
+})
+export class AppTable { /* … */ }
+```
+
+Wichtig:
+
+1. **`DYNAMIC_HEIGHT` gehört in die Komponente, deren Template `*cdkVirtualFor` enthält.** Es besteht aus der Viewport-Direktive `dynamicHeight`, aus `VirtualForObserver` und aus `*loadingRow` (siehe [Nachladen](#nachladen)). Letzterer hängt sich automatisch an jedes `*cdkVirtualFor` und liest die gerenderten Views direkt aus. Wird er vergessen, erscheint im Dev-Modus eine Warnung in der Konsole.
+2. Es gilt dieselbe Regel wie für `cdkVirtualFor` selbst: `*cdkVirtualFor` muss im Template **innerhalb** des Viewports stehen. Wo die Zeilen-Templates deklariert sind, spielt keine Rolle.
+3. Der Viewport braucht eine feste Höhe (CSS), wie beim CDK üblich.
+
+### Unterstützte Zeilenformen
+
+| Form | Beispiel |
+|---|---|
+| direkt | `<tr *cdkVirtualFor="let row of rows">` |
+| Template-Outlet mit mehreren `<tr>` | `<ng-template #row let-row><tr>…</tr>@if (open) {<tr class="detail">…</tr>}</ng-template>` |
+| Komponente als `<tr>` | `@Component({ selector: 'tr[appRow]' })` per `ngComponentOutlet` |
+| Komponente mit `display: contents` | Host mit `style: 'display: contents'`, die Komponente rendert `<tr>`s |
+
+### Sticky-Header
+
+Gib dem `<thead>` die Klasse `dh-sticky` und binde das mitgelieferte CSS ein:
+
+```json
+"styles": ["node_modules/variable-virtual-scroll/styles/dynamic-height.css", "src/styles.css"]
+```
+
+Alternativ im eigenen CSS: `th { position: sticky; top: var(--dh-sticky-offset, 0); }`.
+
+Steht `*cdkVirtualFor` in einem `<tbody>`, fügt die Strategy dort unsichtbare Platzhalter-Zeilen `<tr class="dh-spacer" aria-hidden="true">` vor und hinter den gerenderten Zeilen ein. Dadurch reicht die Tabelle immer über die gesamte Scrollhöhe. Der obere Platzhalter besteht tief in der Liste aus mehreren Zeilen zu je höchstens 262.144 px, weil Browser größere CSS-Höhen ungenau umrechnen.
+
+Das ist nötig, weil ein Sticky-Header nur innerhalb seiner Tabelle kleben kann. Chrome scrollt beim Ziehen der Scrollbar und beim schnellen Mausrad über den Compositor-Thread und malt dabei Frames, bevor irgendein Skript läuft. Umfasst die Tabelle nur die gerenderten Zeilen, verschwindet der Header in diesen Frames mit ihr. Mit Platzhaltern hält der Browser den Header selbst fest.
+
+Folge für dein CSS: Die Platzhalter stehen am Anfang und am Ende des `<tbody>`. Selektoren wie `tr:nth-child(even)` oder `tr:first-child` zählen sie mit. Färbe Zeilen deshalb über den Index, z. B. `[class.odd]="i % 2"`, oder schließe die Platzhalter aus: `tr:nth-child(even of :not(.dh-spacer))`.
+
+Für Listen gilt dasselbe mit `<div>`- bzw. `<li>`-Platzhaltern, siehe [Listen und Karten](#listen-und-karten).
+
+### Empfohlenes Tabellen-CSS
+
+```css
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+```
+
+Mit `table-layout: fixed` bleiben die Spaltenbreiten stabil, egal welche Zeilen gerade gerendert sind. Bei `auto` würden sich Breiten und damit Zeilenhöhen beim Scrollen ständig ändern.
+
+## Listen und Karten
+
+Ohne Tabelle funktioniert alles genauso: `*cdkVirtualFor` steht in einem Block-Container, etwa in einem `<div>` mit Karten oder in einem `<ul>`. Ein Eintrag darf beliebig hoch sein und seine Höhe später ändern (aufklappen).
+
+```html
+<cdk-virtual-scroll-viewport dynamicHeight [estimatedRowHeight]="120" class="viewport">
+  <div class="list-head dh-sticky">Kunden</div>
+  <div class="cards" role="list">
+    <article *cdkVirtualFor="let c of customers; trackBy: trackById" class="card" role="listitem">
+      <h3>{{ c.name }}</h3>
+      <p>{{ c.notes }}</p>
+    </article>
+  </div>
+</cdk-virtual-scroll-viewport>
+```
+
+- **Platzhalter statt `translateY`:** Hat der Container `display: block`, `flow-root` oder `list-item`, setzt die Strategy unsichtbare Platzhalter vor und hinter die gerenderten Einträge: `<div class="dh-spacer">`, in `<ul>`/`<ol>` `<li class="dh-spacer" role="presentation">`. Damit bleibt die Position auch tief in komprimierten Listen pixelgenau, und ein Sticky-Element davor klebt nativ.
+- **Flex- und Grid-Container** (`display: flex | grid`) bekommen keine Platzhalter, weil `gap` und Grid-Zellen sie verfälschen würden. Dort verschiebt die Strategy den Inhalt wie das CDK per `translateY` und gleicht den Sticky-Header über `--dh-sticky-offset` aus.
+- **Abstände zwischen Einträgen nur über `padding` oder `margin-bottom`**, nicht über `margin-top` oder `gap`. Der erste gerenderte Eintrag folgt direkt auf den oberen Platzhalter. Ein `margin-top` würde bei jedem Bereichswechsel an einer anderen Stelle wirken. `padding` am Container ist erlaubt.
+- **Sticky-Kopf:** Jedes Element vor der Liste mit der Klasse `dh-sticky` klebt oben (`position: sticky` kommt aus `dynamic-height.css`). Alles, was vor dem ersten Eintrag steht (Kopf und `padding-top` des Containers), zählt als verdeckter Bereich. `scrollToIndex` setzt den Eintrag deshalb genau dorthin, wo Eintrag 0 ganz oben steht.
+- **ARIA:** Ist der Container ein `<ul>`/`<ol>` oder hat er `role="list"` bzw. `role="feed"`, setzt die Strategy `aria-setsize` (Gesamtzahl) und `aria-posinset` auf das erste Element jedes Eintrags, statt `aria-rowindex`.
+- Selektoren wie `:nth-child` zählen die Platzhalter mit. Färbe Einträge über den Index oder mit `:nth-child(even of :not(.dh-spacer))`.
+
+## Spalten: Breite, Reihenfolge, Sortierung
+
+Optional für Tabellen: Spaltenbreiten per Ziehen ändern, Spalten per Drag & Drop umsortieren und nach einer Spalte sortieren. Im Template markierst du nur, **welche Zelle zu welcher Spalte gehört**. Reihenfolge, Breiten, Handles und das Speichern übernimmt die Library.
+
+```html
+<table [columns]="columns" storageKey="kunden">
+  <thead class="dh-sticky">
+    <tr columnRow>
+      <th *columnCell="'id'">ID</th>
+      <th *columnCell="'name'">Name</th>
+      <th *columnCell="'text'">Text</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr *cdkVirtualFor="let r of rows" columnRow>
+      <td *columnCell="'id'">{{ r.id }}</td>
+      <td *columnCell="'name'">{{ r.name }}</td>
+      <td *columnCell="'text'">{{ r.text }}</td>
+    </tr>
+  </tbody>
+</table>
+```
+
+```ts
+import { DYNAMIC_HEIGHT_COLUMNS, ColumnDef } from 'variable-virtual-scroll';
+
+@Component({ imports: [ScrollingModule, DYNAMIC_HEIGHT, DYNAMIC_HEIGHT_COLUMNS], /* … */ })
+export class AppTable {
+  columns: ColumnDef[] = [
+    { key: 'id', width: 90, minWidth: 60 },
+    { key: 'name', width: 160, sortable: true },
+    { key: 'text', minWidth: 120 }, // ohne width: nimmt den restlichen Platz, bis sie geändert wird
+  ];
+}
+```
+
+- **`DYNAMIC_HEIGHT_COLUMNS` gehört in jede Komponente, deren Template `columns`, `columnRow` oder `*columnCell` enthält.** Das schließt Komponenten ein, in denen nur Header- oder Zeilen-Templates deklariert sind.
+- **`columnRow`** kommt auf das `<tr>`. Bei einer Zeilen-Komponente, deren Host das `<tr>` ist (`tr[appRow]`), kommt es auf ein `<ng-container columnRow>` im Komponenten-Template, das die Zellen umschließt.
+- **Header:** Ein `columnRow` im `<thead>` wird automatisch zur Kopfzeile. Jede Zelle bekommt am rechten Rand ein Resize-Handle, rechts im Titel ein Griff-Symbol ⠿ und lässt sich ziehen.
+- **Kein `columnRow`, keine Umsortierung:** Zeilen ohne `columnRow`, etwa Detailzeilen mit `colspan`, bleiben unverändert.
+- **Zeilen in anderen Templates:** Zeilen, die per `ngTemplateOutlet` oder `ngComponentOutlet` aus einem anderen Template kommen, finden ihre Tabelle über das DOM. Dafür ist nichts weiter zu tun.
+
+### Bedienung
+
+| Aktion | Maus | Tastatur |
+|---|---|---|
+| Breite ändern | Trennstrich zwischen zwei Kopfzellen ziehen (Cursor `↔`, die Greiffläche liegt mittig auf der Grenze) | Handle fokussieren, `←`/`→` (±10 px), mit `Shift` ±50 px |
+| Breite zurücksetzen | Doppelklick auf den Rand | Handle fokussieren, `Enter` |
+| Spalte verschieben | Kopfzelle ziehen: Griff-Symbol ⠿ rechts im Titel, Cursor „Verschieben“, beim Ziehen „greifende Hand“; die Drop-Linie zeigt das Ziel, `Esc` bricht ab | Kopfzelle fokussieren, `Alt` + `←`/`→` |
+| Sortieren (sortierbare Spalten) | Klick auf die Kopfzelle: aufsteigend ▲ → absteigend ▼ → unsortiert. Ein Klick nach dem Ziehen sortiert nicht. | Kopfzelle fokussieren, `Enter` oder `Leertaste` |
+
+Beim ersten Resize werden alle Spalten ohne Breite auf ihre aktuelle Breite festgelegt. Die Tabelle bekommt dann die Summe als Breite: Eine breitere Spalte verbreitert die Tabelle (horizontales Scrollen), statt die anderen Spalten zu stauchen. Werden Zeilen durch eine schmalere Spalte höher, misst die Strategy sie automatisch neu, und die sichtbare Zeile bleibt stehen.
+
+**Kein Leerraum rechts:** Ist die Summe der Spalten schmaler als der sichtbare Bereich (Spalte schmaler gezogen, Fenster breiter), wird die **rechte Spalte** so weit verbreitert, dass die Tabelle genau bis zum rechten Rand reicht. Der Zuschlag gilt nur für die Anzeige: `widths`, `layoutChange` und der gespeicherte Stand enthalten weiter die vom Nutzer gesetzte Breite. Nach einem Verschieben füllt automatisch die neue rechte Spalte auf. Ist die Summe breiter, scrollt die Tabelle wie bisher horizontal.
+
+### Sortieren
+
+Die Library schaltet nur den Zustand um und zeigt ihn an. **Sortieren muss die App die Daten selbst**, denn nur sie kennt sie (Server, Millionen Zeilen, eigene Vergleichsregeln).
+
+```html
+<table [columns]="columns" sortable [(sort)]="sort" storageKey="kunden">…</table>
+```
+
+```ts
+readonly sort = signal<ColumnSort | null>(null); // { key: 'name', direction: 'asc' | 'desc' } oder null
+readonly rows = computed(() => sortRows(this.allRows(), this.sort()));
+```
+
+- Sortierbar ist eine Spalte mit `sortable: true` in ihrer `ColumnDef`. Das Attribut `sortable` am `<table>` macht alle Spalten sortierbar, die nicht `sortable: false` haben.
+- Es wird immer nach höchstens **einer Spalte** sortiert, mit drei Zuständen: aufsteigend → absteigend → unsortiert.
+- Die Kopfzelle bekommt `aria-sort` (`ascending`/`descending`/`none`) und einen Indikator `.dh-sort-indicator` hinter dem Titel.
+- Wechselt die Sortierung, verwirft die Strategy beim nächsten Datenstand von `cdkVirtualFor` die gemessenen Höhen und scrollt nach oben. Das gilt auch, wenn die App `sort` von außen setzt. Für eigene Umsortierungen (Filter, „Umkehren“-Button) ruft die App vorher `expectReorder()` am Viewport auf.
+- Mit `storageKey` wird die Sortierung zusammen mit Reihenfolge und Breiten gespeichert. `reset()` hebt sie auf.
+
+### Inputs und Outputs (`table[columns]`)
+
+| Name | Typ | Bedeutung |
+|---|---|---|
+| `columns` | `ColumnDef[]` | Optional. `key`, `width`, `minWidth` (Default 40), `maxWidth`, `resizable` und `reorderable` (Default `true`), `sortable` (Default: Wert des Attributs `sortable`). Ohne Definitionen gilt die Reihenfolge der Kopfzeile, und die Breiten kommen aus dem CSS. |
+| `sortable` | `boolean` | Alle Spalten sortierbar, außer sie haben `sortable: false`. Default `false`. |
+| `storageKey` | `string` | Speichert die vom Nutzer geänderte Reihenfolge, Breiten und Sortierung in `localStorage` unter `dh-columns:<key>` und lädt sie beim Start. Ohne Änderungen (z. B. nach `reset()`) wird nichts gespeichert, dann gelten die Definitionen. |
+| `[(order)]` | `string[]` | Two-Way-Binding der Reihenfolge. Unbekannte Keys werden ignoriert, fehlende hinten angehängt. |
+| `[(widths)]` | `Record<string, number>` | Two-Way-Binding der vom Nutzer gesetzten Breiten (px, Border-Box). Sie haben Vorrang vor `columns[].width`. |
+| `[(sort)]` | `ColumnSort \| null` | Two-Way-Binding der Sortierung: `{ key, direction: 'asc' \| 'desc' }` oder `null`. |
+| `(layoutChange)` | `ColumnsLayoutChange` | Nach jeder Änderung durch den Nutzer oder über die API (`reset`, `moveColumn`, `resizeColumn`, `sortBy`), nicht nach dem Laden oder Binden: `{ reason: 'resize' \| 'move' \| 'sort' \| 'reset', key?, order, widths, sort }`. |
+
+API (`exportAs: 'columns'` oder `viewChild(ColumnsDirective)`): `reset()` (zurück zu den Definitionen, löscht den gespeicherten Stand), `getLayout()`, `moveColumn(key, index)`, `resizeColumn(key, px)`, `resetColumnWidth(key)`, `sortBy(key, direction)` (`sortBy(null)` hebt die Sortierung auf), `isSortable(key)`.
+
+**Eigener Speicher:** Den Token `COLUMN_STORAGE` mit `{ load, save, remove }` überschreiben, z. B. `{ provide: COLUMN_STORAGE, useValue: webStorage(() => sessionStorage) }`. `load` ist synchron, weil das Layout vor dem ersten Rendern feststehen muss. Für einen Server das Layout vor dem Rendern der Tabelle laden und mit `[(order)]`, `[(widths)]` und `[(sort)]` binden statt `persistKey`; `save` darf asynchron senden.
+
+**Styling:** Die Breite der Greiffläche pro Seite der Grenze lässt sich über `--dh-resize-grip` einstellen (Default `6px`). Die Cursor lassen sich über `--dh-drag-cursor` (Default `move`) und `--dh-dragging-cursor` (Default `grabbing`) ändern. Das Griff-Symbol hat die Klasse `.dh-drag-grip` (ausblenden mit `display: none`). Die Klassen `.dh-resize-handle`, `.dh-resize-handle-start`, `.dh-col-ghost`, `.dh-drop-indicator` und `.dh-col-source` stehen in `dynamic-height.css`. Die Akzentfarbe lässt sich über `--dh-accent` ändern. Die Sortier-Symbole kommen aus `--dh-sort-asc`, `--dh-sort-desc` und `--dh-sort-none` (CSS-`content`-Strings, Default `"▲"`, `"▼"`, `"↕"`), sortierbare Kopfzellen haben die Klasse `.dh-col-sortable`.
+
+### Grenzen
+
+- Nur Spalten lassen sich verschieben, keine Zeilen.
+- `table-layout: fixed` ist Pflicht. Die Breiten werden auf die Kopfzellen gesetzt.
+- Die `*columnCell`-Zellen einer Zeile sollten statisch sein. Zellen in `@if` funktionieren, aber die erste Zelle einer Zeile darf nicht bedingt sein, weil die anderen Zellen in ihrem Container gerendert werden.
+- `reorderable: false` verhindert nur das Ziehen dieser Spalte. Andere Spalten können trotzdem an ihr vorbei verschoben werden.
+- Spalten-Keys sind statisch: Eine `*columnCell` liest ihren Key einmal. Um die Spalten zu ändern, `[columns]` ändern, nicht den Key einer bestehenden Zelle neu binden.
+- Zellen nicht mit `@for` erzeugen; pro Spalte eine `*columnCell` schreiben.
+- Nur Links-nach-rechts-Layouts. Bei `dir="rtl"` arbeiten Breite ändern und Verschieben verkehrt herum.
+
+## Nachladen
+
+Sind nicht alle Daten von Anfang an da, ruft die Library eine Funktion auf, sobald der Nutzer kurz vor dem Ende ist. Die App hängt die neuen Einträge an ihre Daten an.
+
+```html
+<cdk-virtual-scroll-viewport dynamicHeight [loadMore]="loadMore" [hasMore]="hasMore()">
+  <table>
+    <tbody>
+      <tr *cdkVirtualFor="let row of rows()">…</tr>
+      <tr *loadingRow class="loading"><td colspan="5">Lade weitere Einträge …</td></tr>
+    </tbody>
+  </table>
+</cdk-virtual-scroll-viewport>
+```
+
+```ts
+readonly rows = signal<Row[]>([]);
+readonly hasMore = signal(true);
+readonly loadMore = () =>
+  this.api.fetch(this.rows().length, 100).then((page) => {
+    this.rows.update((rows) => [...rows, ...page.rows]);
+    this.hasMore.set(page.hasMore);
+  });
+```
+
+- **`loadMore`** wird aufgerufen, wenn das Ende des gerenderten Bereichs höchstens `loadMoreThreshold` Einträge (Default 20) vor dem Datenende liegt. Bei einer leeren Liste also sofort. Die Funktion darf ein `Promise`, ein `Observable` oder nichts zurückgeben. Sie wird ohne `this` aufgerufen: Arrow-Function oder gebundene Methode verwenden.
+- Solange ein Aufruf läuft, gibt es **keinen zweiten**. Er gilt als beendet, sobald das Promise erfüllt ist bzw. das Observable abgeschlossen hat und die neuen Daten da sind (die Datenlänge hat sich geändert, spätestens 100 ms später). Ein Aufruf ohne Rückgabewert endet, sobald sich die Datenlänge ändert.
+- **Fehler:** Ein fehlgeschlagener Aufruf wird mit `console.error` geloggt und steht als Signal `loadError` bereit. Die Library versucht es nach 1 s erneut, dann mit Pausen, die sich bis 30 s verdoppeln, auch ohne Scrollen. `retryLoad()` versucht es sofort (z. B. über einen „Erneut versuchen“-Button in der Lade-Zeile). Ein erfolgreicher Aufruf setzt `loadError` auf `null`.
+- **Neuer Datenstand:** Beginnen die Daten von vorn (Filter, Suche, Neu laden), eine neue `loadMore`-Funktion übergeben. Das Ergebnis eines noch laufenden Aufrufs der alten Funktion ignoriert die Library dann. Dein Callback sollte Zeilen eines alten Datenstands trotzdem verwerfen, denn ein Promise lässt sich nicht abbrechen.
+- **`hasMore`** auf `false` setzen, wenn alles geladen ist.
+- **Position bleibt stehen:** Wächst die Liste, bleibt der sichtbare Eintrag an seiner Stelle. Es gibt keinen Sprung ans neue Ende, auch wenn der Nutzer ganz unten war.
+- **Lade-Zeile `*loadingRow`:** wird hinter das `*cdkVirtualFor` in denselben Container gestellt (`<tr>`, `<li>`, `<div>`). Sie erscheint nur, wenn das Laden länger als `loadingIndicatorDelay` (Default 300 ms) dauert **und** das Listenende gerendert ist. Ihre Höhe zählt automatisch zur Scrollhöhe. Ein schneller Server zeigt sie also nie.
+- Während des Ladens setzt der Viewport `aria-busy="true"`. Als Signal steht der Zustand über `loading` an der Direktive bereit.
+
+## Suche
+
+Die Suche besteht aus zwei Teilen: Die **App** sagt, welche Einträge Treffer enthalten (nur sie kennt alle Daten, auch nicht gerenderte, nachgeladene oder Server-Daten). Die **Library** springt hin, markiert die Treffer im gerenderten DOM wie Strg+F und navigiert auch durch mehrere Treffer innerhalb eines Eintrags. Ist ein Eintrag höher als der Viewport, scrollt sie innerhalb des Eintrags zum nächsten Treffer.
+
+```ts
+import { DYNAMIC_HEIGHT_SEARCH, findHits, type SearchHit } from 'variable-virtual-scroll';
+
+readonly query = signal('');
+// Für Daten im Speicher: Treffer pro Eintrag, gleiche Normalisierung wie das Highlighting.
+readonly hits = computed(() => findHits(this.rows(), this.query(), (row) => `${row.name}\n${row.text}`));
+```
+
+```html
+<scroll-search-bar [search]="search" [(open)]="searchOpen" />
+
+<cdk-virtual-scroll-viewport
+  dynamicHeight
+  [(scrollSearch)]="query"
+  [searchHits]="hits()"
+  #search="scrollSearch"
+>
+  …
+</cdk-virtual-scroll-viewport>
+```
+
+- **`searchHits`**: `SearchHit[]` mit `{ index, count? }`, nach Index sortiert, nur Einträge mit Treffer. `count` ist die Zahl der Treffer im Eintrag (fehlt: 1) und dient für den Zähler („3 of 57“). Sobald ein Eintrag gerendert ist, zählt die Library im DOM nach und korrigiert. Maßgeblich ist der angezeigte Text, z. B. nach Währungsformatierung oder Spaltenumsortierung.
+- **`searchPending`**: `true`, solange die App noch sucht (z. B. bei Millionen Zeilen in Etappen oder per Server). Die Leiste zeigt dann „Searching…“ statt „No matches“.
+- Ohne `searchHits` (`null`) sucht die Library nur in den gerenderten Einträgen.
+- Groß-/Kleinschreibung wird ignoriert, außer mit `searchCaseSensitive`; dieselbe Option an `findHits(…, { caseSensitive })` übergeben. Mehrere Leerzeichen und Zeilenumbrüche gelten als ein Leerzeichen. Treffer gehen über Inline-Elemente hinweg (`<b>`), aber nicht über Zellen- oder Blockgrenzen.
+- Elemente mit dem Attribut **`data-search-ignore`** (z. B. Buttons, Icons) werden nicht durchsucht.
+- Ein neuer Suchbegriff beginnt beim ersten Treffer ab dem ersten sichtbaren Eintrag. Ein Sprung zentriert den Treffer und scrollt nur, wenn er nicht schon sichtbar ist.
+- Neue `searchHits` zum selben Suchbegriff (nachgeladene Daten, Treffer in Etappen) behalten den ausgewählten Treffer und scrollen nicht. Treffer jenseits der geladenen Daten werden beim Navigieren übersprungen.
+
+**Suchleiste `<scroll-search-bar>`:** Eingabefeld, Zähler, Pfeile ↑/↓, Schließen. `Enter`/`Shift+Enter` und `F3` springen weiter/zurück, `Esc` schließt und entfernt die Markierung. Inputs: `[search]` (die `ScrollSearchDirective`), `[(open)]`, `findShortcut`: `'viewport'` (Default; Strg/Cmd+F öffnet die Leiste, wenn der Fokus im Viewport oder in der Leiste liegt), `'global'` (fängt Strg/Cmd+F seitenweit ab) oder `'off'`.
+
+**Eigene Oberfläche:** Die Direktive (`exportAs: 'scrollSearch'`) bietet die Signale `total`, `position` und `active` (`{ index, occurrence }`) sowie die Methoden `next()`, `previous()` und `clear()`.
+
+**Highlighting** nutzt die [CSS Custom Highlight API](https://developer.mozilla.org/docs/Web/API/CSS_Custom_Highlight_API) (Chrome/Edge ab 105, Safari ab 17.2, Firefox ab 140) und ändert das DOM nicht. Ältere Browser springen und zählen trotzdem, nur ohne Markierung. Farben: `--dh-search-bg`, `--dh-search-color`, `--dh-search-current-bg`, `--dh-search-current-color`. Die Highlights heißen `dh-search` und `dh-search-current`, für eigenes CSS mit `::highlight(dh-search)`. Die Leiste lässt sich über `--dh-search-bar-bg`, `--dh-search-bar-border`, `--dh-search-bar-color` und `--dh-search-input-width` anpassen.
+
+## Texte und Sprache
+
+Alle Texte für Screenreader und Suchleiste sind englisch voreingestellt. Eigene Texte setzt `provideDynamicHeightLabels` (einzelne Felder genügen):
+
+```ts
+providers: [
+  provideDynamicHeightLabels({
+    resizeColumn: (column) => `Breite der Spalte ${column} ändern`,
+    movableColumn: 'Alt+Links und Alt+Rechts verschieben die Spalte',
+    columnMoved: (column, position, total) => `${column} an Position ${position} von ${total} verschoben`,
+    searchPlaceholder: 'Suchen',
+    searchPrevious: 'Vorheriger Treffer',
+    searchNext: 'Nächster Treffer',
+    searchClose: 'Suche schließen',
+    searchNoMatches: 'Keine Treffer',
+    searchPending: 'Suche läuft …',
+    searchCount: (position, total) => `${position} von ${total.toLocaleString('de-DE')}`,
+  }),
+];
+```
+
+Die Texte werden beim Erzeugen einer Komponente gelesen. Um die Sprache zur Laufzeit zu wechseln, Tabellen und Suchleisten neu erzeugen (z. B. mit `@if` oder einem `@for` mit der Sprache als Key).
+
+Texte nur für Screenreader stehen in Elementen mit der Klasse `.dh-visually-hidden` (in `dynamic-height.css`).
+
+## Inputs (`cdk-virtual-scroll-viewport[dynamicHeight]`)
+
+| Input | Default | Bedeutung |
+|---|---|---|
+| `estimatedRowHeight` | `48` | Höhe ungemessener Zeilen bis zur ersten Messung. Danach wird der gemessene Durchschnitt verwendet. |
+| `minBufferPx` | `300` | Neu rendern, sobald weniger als so viele px über bzw. unter dem sichtbaren Bereich gerendert sind. |
+| `maxBufferPx` | `700` | Beim Neu-Rendern so viele px über bzw. unter dem sichtbaren Bereich rendern. |
+| `maxPhysicalHeight` | `8000000` | Maximale physische Scroll-Höhe; darüber wird komprimiert. Nicht über ~8,9 Mio. erhöhen, sonst verschwindet der Sticky-Header in Firefox im hinteren Teil der Liste. |
+| `stickyHeader` | `'auto'` | Ob ein Sticky-Header den oberen Rand verdeckt (beeinflusst `scrollToIndex` und `scrolledIndexChange`). `'auto'` sucht nach `.dh-sticky`. |
+| `containOverscroll` | `true` | Setzt `overscroll-behavior-y: contain`: Am Anfang und Ende der Liste wird nicht die Seite weitergescrollt. Ohne das bewegt sich die ganze Tabelle leicht, sobald die umgebende Seite scrollbar ist. |
+| `ariaRowIndex` | `true` | Setzt `aria-rowindex` auf das erste `<tr>` jedes Items und `aria-rowcount` auf das `<table>`, in Listen `aria-posinset`/`aria-setsize`. Solange `loadMore` gesetzt und `hasMore` `true` ist, ist die Gesamtzahl unbekannt, und `aria-rowcount`/`aria-setsize` sind `-1`. |
+| `loadMore` | `null` | Funktion zum Nachladen, siehe [Nachladen](#nachladen). |
+| `loadMoreThreshold` | `20` | Nachladen, wenn das Ende des gerenderten Bereichs höchstens so viele Einträge vor dem Datenende liegt. |
+| `hasMore` | `true` | `false`: alles geladen, `loadMore` wird nicht mehr aufgerufen. |
+| `loadingIndicatorDelay` | `300` | Nach so vielen ms Laden erscheint `*loadingRow`. |
+
+`(scrolledIndexChange)` am Viewport liefert die erste sichtbare Zeile (unter dem Sticky-Header).
+
+## API (`exportAs: 'dynamicHeight'` oder `viewChild(DynamicHeightDirective)`)
+
+| Methode | Zweck |
+|---|---|
+| `scrollToIndex(index, behavior?)` | Scrollt die Zeile an den oberen Rand (unter den Sticky-Header) und korrigiert nach, sobald die Zeilen um das Ziel gemessen sind. Statt `behavior` geht auch ein Objekt `{ behavior, offset, height, align: 'start' \| 'center' }`: Ziel ist dann die Stelle `offset` px unterhalb der Oberkante des Eintrags (z. B. ein Treffer in einem langen Eintrag), mit `align: 'center'` und `height` mittig. |
+| `expectReorder()` | Vor einer Umsortierung oder einem Filter aufrufen, bei dem sich die Einträge an einem Index ändern: Beim nächsten Datenstand werden die gemessenen Höhen verworfen, und die Liste springt nach oben. Für `[(sort)]` der Spalten passiert das automatisch. Es wartet bis zu 10 s auf die umsortierten Daten; nur angehängte Zeilen (Nachladen) zählen nicht. |
+| `invalidateHeights(from = 0)` | Verwirft gemessene Höhen ab `from`, ohne zu scrollen. |
+| `getRenderedRange()` / `getRenderedItems()` | Gerenderter Bereich bzw. die gerenderten Einträge mit Index und DOM-Knoten. |
+| `firstVisibleIndex()` | Index des ersten sichtbaren Items (unter dem Sticky-Header). |
+| `retryLoad()` | Ruft `loadMore` nach einem Fehler sofort erneut auf, ohne die Pause abzuwarten. |
+| `getOffsetOfIndex(index)` | Logischer Offset einer Zeile. |
+| `getMetrics()` | Zustand zum Debuggen: gerenderter Bereich, gemessene Zeilen, Schätzung, logische und physische Höhe, Kompressionsfaktor. |
+
+Signale: `loading` (ein `loadMore`-Aufruf läuft), `loadingRowVisible` (die Lade-Zeile ist zu sehen), `loadError` (Fehler des letzten fehlgeschlagenen `loadMore`-Aufrufs, sonst `null`).
+
+## Hinweise und Grenzen
+
+- Gemessene Höhen werden **nach Index** gespeichert. Ändert sich die Länge, bleiben sie erhalten, was für nachgeladene Daten passt. Bei Sortieren oder Filtern vorher `expectReorder()` aufrufen (bei `[(sort)]` der Spalten automatisch).
+- Für ein Array übergibt `cdkVirtualFor` intern `Array.from(...)`, also eine Kopie in O(n), aber nur bei Datenänderung. Mit einem `Observable<T[]>` oder einer `DataSource` gibt es keine Kopie. `cdkVirtualFor` nutzt nur `length` und `slice()`, daher reicht auch ein Array-ähnliches Objekt (siehe Demo).
+- Im komprimierten Modus richtet sich die Scrollbar-Position 150 ms nach dem Scrollen neu aus; der Inhalt bewegt sich dabei nicht. `scrollToIndex(…, 'smooth')` springt dort direkt.
+- Beim sehr schnellen Ziehen der Scrollbar kann der Zeilenbereich in Chrome für einen Frame leer sein. Der Compositor zeigt die neue Position, bevor das Skript Zeilen liefern kann. Das betrifft jede Virtual-Scroll-Lösung mit nativer Scrollbar. Der Header bleibt dabei stehen.
+- Neue Zeilen werden beim Scrollen **im selben Frame** gerendert, nicht erst in der nächsten Change Detection wie beim Standard-CDK. Dazu ruft die Strategy `detectChanges()` auf der View auf, die `*cdkVirtualFor` enthält. Deshalb gibt es auch beim Ziehen der Scrollbar keine leeren Frames, und der Sticky-Header bleibt stehen. Halte diese View schlank, denn sie wird bei jedem Bereichswechsel geprüft.
+- **Fokus:** Scrollt der Nutzer eine fokussierte Zeile aus dem gerenderten Bereich, wird sie entfernt, und der Fokus landet auf `<body>`. Tastaturnavigation zwischen Zeilen ist Sache der App.
+- **Selektoren ohne Präfix:** Die Direktiven haben kurze Namen (`dynamicHeight`, `columns`, `columnRow`, `scrollSearch`). `*loadingRow` und `*columnCell` greifen nur auf `<ng-template>` (die `*`-Form), `scrollSearch` nur auf einem Viewport, der auch `dynamicHeight` hat, und `columns` nur auf `<table>`. Nutzt eine andere Library dasselbe Attribut am selben Element, greifen beide Direktiven; dann in den betroffenen Komponenten nur die benötigten Teile importieren (`DYNAMIC_HEIGHT`, `DYNAMIC_HEIGHT_COLUMNS`, `DYNAMIC_HEIGHT_SEARCH`).
+- Nicht unterstützt: horizontale Orientierung, `appendOnly`, externe Scroll-Container (`cdkVirtualScrollingElement`, Window-Scrolling).
+- Automatisiert getestet in Chrome, Edge und Firefox (Playwright-Build). Safari ist bisher nur manuell zu prüfen.
+
+## Funktionsweise (kurz)
+
+- **`HeightIndex`:** Zwei Fenwick-Trees für die Summe und die Anzahl der gemessenen Höhen. `offset(i) = Summe_gemessen + (i − Anzahl_gemessen) · Schätzung`. Damit ist eine neue Schätzung O(1), und `findIndex` arbeitet per Binary Lifting in O(log n).
+- **`ScrollMapper`:** Unterscheidet logische Position (echte Pixel) und physische Position (`scrollTop`). Kleine Bewegungen gelten relativ (1:1), Scrollbar-Drags proportional. Der entstehende Drift wird im Leerlauf abgebaut.
+- **`ItemMeasurer`:** Liest `rootNodes` und `context.index` der Views von `cdkVirtualFor`, steigt bei `display: contents` in die Kind-Elemente ab und misst die Höhe als Abstand zur Oberkante des nächsten Items. Ein ResizeObserver und ein MutationObserver erkennen spätere Änderungen.
+- **`FlowSpacers`:** Platzhalter vor und hinter den gerenderten Einträgen (`<tr>`, `<li>` oder `<div>`, je nach Container), in Stücken zu höchstens 262.144 px.
+- **Anker:** Vor jeder Höhenänderung wird die erste sichtbare, bereits gemessene Zeile gemerkt. Danach wird die Scroll-Position so korrigiert, dass diese Zeile an derselben Bildschirmposition bleibt.

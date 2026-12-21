@@ -1,0 +1,556 @@
+// Browser checks for column resize and drag & drop (table[columns], columnRow, *columnCell):
+//   npx ng serve demo --port 4321   (in a second terminal)
+//   npm run e2e:columns             (optional: E2E_URL, E2E_BROWSER=chrome|msedge|firefox, HEADED=1)
+import { chromium, firefox } from 'playwright-core';
+
+const URL = process.env.E2E_URL ?? 'http://localhost:4321/';
+const CHANNEL = process.env.E2E_BROWSER ?? 'chrome';
+const DEFAULT_ORDER = ['num', 'name', 'text', 'amount', 'status'];
+
+let failures = 0;
+function check(name, ok, detail = '') {
+  console.log(`${ok ? '  ✔' : '  ✘'} ${name}${detail ? ` (${detail})` : ''}`);
+  if (!ok) failures++;
+}
+
+/** Header order and widths, and the column order of every rendered body row. */
+async function layout(page) {
+  return page.evaluate(() => {
+    const vp = document.querySelector('cdk-virtual-scroll-viewport');
+    const table = vp.querySelector('table');
+    const ths = [...table.querySelectorAll('thead th')];
+    const colOf = (td) =>
+      td.classList.contains('num')
+        ? 'num'
+        : td.classList.contains('text')
+          ? 'text'
+          : td.classList.contains('amount')
+            ? 'amount'
+            : td.querySelector('.status')
+              ? 'status'
+              : 'name';
+    const rows = [...table.querySelectorAll('tbody tr[aria-rowindex]')].map((tr) => ({
+      index: +tr.getAttribute('aria-rowindex'),
+      cols: [...tr.children].filter((c) => c.tagName === 'TD').map(colOf),
+      widths: [...tr.children]
+        .filter((c) => c.tagName === 'TD')
+        .map((c) => c.getBoundingClientRect().width),
+      top: tr.getBoundingClientRect().top - vp.getBoundingClientRect().top,
+      bottom: tr.getBoundingClientRect().bottom - vp.getBoundingClientRect().top,
+      height: tr.getBoundingClientRect().height,
+    }));
+    return {
+      order: ths.map((th) => th.dataset.dhColumn),
+      widths: Object.fromEntries(
+        ths.map((th) => [th.dataset.dhColumn, th.getBoundingClientRect().width]),
+      ),
+      tableWidth: table.getBoundingClientRect().width,
+      rows,
+      headBottom: ths[0].getBoundingClientRect().bottom - vp.getBoundingClientRect().top,
+      stored: localStorage.getItem('dh-columns:demo-table'),
+      focused: document.activeElement?.dataset?.dhColumn ?? null,
+    };
+  });
+}
+
+async function settle(page, ms = 150) {
+  await page.waitForTimeout(ms);
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+}
+
+async function headerBox(page, key) {
+  return page.locator(`thead th[data-dh-column="${key}"]`).boundingBox();
+}
+
+async function drag(page, from, to, steps = 12) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps });
+  await page.mouse.up();
+  await settle(page, 350); // > save debounce
+}
+
+async function resize(page, key, dx) {
+  const box = await headerBox(page, key);
+  const y = box.y + box.height / 2;
+  // Stay inside the window: Playwright's Firefox drops a pointerup outside of it (a real
+  // browser gets it through the OS mouse capture).
+  const x = Math.max(2, box.x + box.width - 3 + dx);
+  await drag(page, { x: box.x + box.width - 3, y }, { x, y });
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const rowsFollow = (l) => l.rows.length > 0 && l.rows.every((r) => same(r.cols, l.order));
+const near = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
+/** Body cells line up with the header cells. */
+const aligned = (l) => l.rows.every((r) => r.cols.every((c, i) => near(r.widths[i], l.widths[c])));
+
+async function basics(page) {
+  console.log('\nInitial layout');
+  const l = await layout(page);
+  check('header follows the definitions', same(l.order, DEFAULT_ORDER), l.order.join(','));
+  check('body rows follow the header', rowsFollow(l));
+  check(
+    'definition widths applied',
+    near(l.widths.num, 90) && near(l.widths.name, 150) && near(l.widths.status, 100),
+    JSON.stringify(l.widths),
+  );
+  check(
+    'every header cell has a resize handle',
+    (await page.locator('thead th .dh-resize-handle').count()) === 5,
+  );
+
+  // A plain click on a handle (no movement) changes nothing.
+  const box = await headerBox(page, 'name');
+  await page.mouse.click(box.x + box.width - 3, box.y + box.height / 2);
+  await settle(page, 350);
+  const clicked = await layout(page);
+  check(
+    'click on a handle without moving changes nothing',
+    same(clicked.widths, l.widths) &&
+      (await page.evaluate(() => document.querySelector('table').style.width)) === '',
+  );
+}
+
+async function resizing(page) {
+  console.log('\nResize');
+  const before = await layout(page);
+  await resize(page, 'name', 80);
+  const after = await layout(page);
+  check(
+    'dragging the handle widens the column',
+    near(after.widths.name, before.widths.name + 80, 2),
+    `${before.widths.name.toFixed(1)} -> ${after.widths.name.toFixed(1)}`,
+  );
+  check(
+    'other columns keep their width',
+    ['num', 'text', 'amount', 'status'].every((k) => near(after.widths[k], before.widths[k], 2)),
+    JSON.stringify(after.widths),
+  );
+  const sum = Object.values(after.widths).reduce((a, b) => a + b, 0);
+  check(
+    'table width is the sum of the columns',
+    near(after.tableWidth, sum, 2),
+    `${after.tableWidth} vs ${sum}`,
+  );
+  check('body cells line up with the header', aligned(after));
+
+  await resize(page, 'num', -500);
+  check(
+    'min width is respected',
+    near((await layout(page)).widths.num, 60),
+    `${(await layout(page)).widths.num}`,
+  );
+
+  // The left edge of a cell resizes the column before it (grip centered on the border).
+  const beforeEdge = await layout(page);
+  const text = await headerBox(page, 'text');
+  await drag(
+    page,
+    { x: text.x + 2, y: text.y + text.height / 2 },
+    { x: text.x + 2 + 40, y: text.y + text.height / 2 },
+  );
+  const afterEdge = await layout(page);
+  check(
+    'dragging the left edge resizes the previous column',
+    near(afterEdge.widths.name, beforeEdge.widths.name + 40, 2),
+    `name ${beforeEdge.widths.name} -> ${afterEdge.widths.name}`,
+  );
+  check('… and not the column itself', near(afterEdge.widths.text, beforeEdge.widths.text, 2));
+  check(
+    'first column has no left grip',
+    await page.evaluate(
+      () =>
+        document
+          .querySelector('thead th[data-dh-column]')
+          .querySelector('.dh-resize-handle-start').hidden,
+    ),
+  );
+
+  // Double click resets to the definition width.
+  const box = await headerBox(page, 'num');
+  await page.mouse.dblclick(box.x + box.width - 3, box.y + box.height / 2);
+  await settle(page);
+  check('double click on the handle resets the width', near((await layout(page)).widths.num, 90));
+}
+
+async function reordering(page) {
+  console.log('\nDrag & drop');
+  // Start from the definitions, so the table fits into the window (Playwright's Firefox drops a
+  // pointerup outside of it).
+  await page.click('[data-test="reset-columns"]');
+  await settle(page, 400);
+  const num = await headerBox(page, 'num');
+  const status = await headerBox(page, 'status');
+  // Drop "num" into the gap between "amount" and "status".
+  await drag(
+    page,
+    { x: num.x + num.width / 2, y: num.y + num.height / 2 },
+    { x: status.x + 5, y: status.y + status.height / 2 },
+  );
+  let l = await layout(page);
+  const expected = ['name', 'text', 'amount', 'num', 'status'];
+  check('header moved', same(l.order, expected), l.order.join(','));
+  check('body rows moved with it', rowsFollow(l));
+  check('body cells line up after the move', aligned(l));
+  check(
+    'no drag leftovers',
+    (await page.locator('.dh-col-ghost, .dh-drop-indicator').count()) === 0,
+  );
+
+  // Escape cancels.
+  const name = await headerBox(page, 'name');
+  await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(status.x + status.width, name.y + 10, { steps: 8 });
+  check(
+    'ghost and drop line while dragging',
+    (await page.locator('.dh-col-ghost, .dh-drop-indicator').count()) === 2,
+  );
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await settle(page);
+  check('Escape cancels the drag', same((await layout(page)).order, expected));
+
+  // Rows rendered later (far down) use the new order.
+  await page.evaluate(() => {
+    const vp = document.querySelector('cdk-virtual-scroll-viewport');
+    vp.scrollTop = vp.scrollHeight / 2;
+  });
+  await settle(page, 400);
+  l = await layout(page);
+  check(
+    'rows rendered after scrolling follow the order',
+    rowsFollow(l) && l.rows[0].index > 1000,
+    `first rowindex ${l.rows[0]?.index}`,
+  );
+  check('… and line up with the header', aligned(l));
+}
+
+async function keyboard(page) {
+  console.log('\nKeyboard');
+  const before = await layout(page);
+  await page.focus('thead th[data-dh-column="name"]');
+  await page.keyboard.press('Alt+ArrowRight');
+  await settle(page);
+  let l = await layout(page);
+  check(
+    'Alt+ArrowRight moves the column',
+    l.order.indexOf('name') === before.order.indexOf('name') + 1,
+    l.order.join(','),
+  );
+  check('the moved header keeps the focus', l.focused === 'name', `focused: ${l.focused}`);
+  check('body rows follow', rowsFollow(l));
+  await page.keyboard.press('Alt+ArrowLeft');
+  await settle(page);
+  check('Alt+ArrowLeft moves it back', same((await layout(page)).order, before.order));
+
+  await page.focus('thead th[data-dh-column="amount"] .dh-resize-handle');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await settle(page);
+  l = await layout(page);
+  check(
+    'arrow keys on the handle resize',
+    near(l.widths.amount, before.widths.amount + 60, 2),
+    `${before.widths.amount} -> ${l.widths.amount}`,
+  );
+}
+
+async function heights(page) {
+  console.log('\nRow heights after resize');
+  // Scroll into the middle, remember the first visible row, then make "text" narrow.
+  await page.evaluate(() => {
+    const vp = document.querySelector('cdk-virtual-scroll-viewport');
+    vp.scrollTop = 200_000;
+  });
+  await settle(page, 400);
+  const before = await layout(page);
+  const anchor = before.rows.find((r) => r.bottom > before.headBottom + 1);
+  await resize(page, 'text', -250);
+  await settle(page, 400);
+  const after = await layout(page);
+  const same = after.rows.find((r) => r.index === anchor.index);
+  const avg = (l) => l.rows.reduce((s, r) => s + r.height, 0) / l.rows.length;
+  check(
+    'narrower text column makes rows taller',
+    avg(after) > avg(before) + 5,
+    `${avg(before).toFixed(1)} -> ${avg(after).toFixed(1)}`,
+  );
+  check(
+    'first visible row stays in place',
+    !!same && Math.abs(same.top - anchor.top) < 3,
+    same ? `top ${anchor.top.toFixed(1)} -> ${same.top.toFixed(1)}` : 'not rendered',
+  );
+  check(
+    'rows stay gapless',
+    after.rows.every((r, k) => k === 0 || near(r.top, after.rows[k - 1].bottom, 2)),
+  );
+}
+
+async function persistence(page) {
+  console.log('\nPersistence');
+  const before = await layout(page);
+  check(
+    'layout saved to localStorage',
+    !!before.stored && JSON.parse(before.stored).order.join() === before.order.join(),
+    before.stored ?? 'nothing stored',
+  );
+  await page.reload();
+  await page.waitForSelector('tbody tr[aria-rowindex]');
+  await settle(page, 400);
+  const after = await layout(page);
+  check('order restored after reload', same(after.order, before.order), after.order.join(','));
+  check(
+    'widths restored after reload',
+    Object.keys(before.widths).every((k) => near(after.widths[k], before.widths[k], 2)),
+    JSON.stringify(after.widths),
+  );
+  check('restored body rows follow the header', rowsFollow(after) && aligned(after));
+}
+
+async function variants(page) {
+  console.log('\nRow rendering variants');
+  for (const variant of ['component', 'contents', 'template']) {
+    await page.selectOption('[data-test="variant"]', variant);
+    await settle(page, 300);
+    const l = await layout(page);
+    check(`${variant}: body rows follow the header`, rowsFollow(l), l.rows[0]?.cols.join(','));
+    check(`${variant}: body cells line up`, aligned(l));
+  }
+}
+
+async function reset(page) {
+  console.log('\nReset');
+  await page.click('[data-test="reset-columns"]');
+  await settle(page, 400);
+  const l = await layout(page);
+  check('reset restores the definition order', same(l.order, DEFAULT_ORDER), l.order.join(','));
+  check(
+    'reset restores the definition widths',
+    near(l.widths.num, 90) && near(l.widths.name, 150),
+    JSON.stringify(l.widths),
+  );
+  check('body rows follow after reset', rowsFollow(l) && aligned(l));
+  // The layout is saved 250 ms after a change: nothing may be written back after the reset.
+  check('reset removes the stored layout', l.stored === null, l.stored ?? '');
+}
+
+/** Visible width of the viewport (without vertical scrollbar) and the width of the table. */
+async function widths(page) {
+  return page.evaluate(() => {
+    const vp = document.querySelector('cdk-virtual-scroll-viewport');
+    return {
+      client: vp.clientWidth,
+      table: vp.querySelector('table').getBoundingClientRect().width,
+      scrollWidth: vp.scrollWidth,
+    };
+  });
+}
+
+async function filling(page) {
+  console.log('\nLast column fills the remaining width');
+  await resize(page, 'name', -60);
+  let l = await layout(page);
+  let w = await widths(page);
+  check('table spans the visible width', near(w.table, w.client, 1.5), `${w.table} / ${w.client}`);
+  check('no horizontal scrollbar', w.scrollWidth <= w.client + 1, `${w.scrollWidth} / ${w.client}`);
+  check('the last column takes the rest', l.widths.status > 100 + 50, l.widths.status.toFixed(1));
+  const stored = JSON.parse(l.stored ?? '{}');
+  check(
+    'the extra width is not stored',
+    stored.widths && stored.widths.status === undefined,
+    JSON.stringify(stored.widths),
+  );
+
+  // Dragging the filled last column narrower keeps its own width; wider stores what is shown.
+  await resize(page, 'status', -30);
+  l = await layout(page);
+  let st = JSON.parse(l.stored ?? '{}').widths ?? {};
+  check(
+    'last column dragged narrower: its own width stays, it still fills',
+    (st.status === undefined || st.status === 100) && near((await widths(page)).table, (await widths(page)).client, 1.5),
+    JSON.stringify(st),
+  );
+  const shown = l.widths.status;
+  await resize(page, 'status', 12);
+  l = await layout(page);
+  st = JSON.parse(l.stored ?? '{}').widths ?? {};
+  check('last column dragged wider: stores the shown width', near(st.status ?? 0, shown + 12, 2), `${st.status} / ${(shown + 12).toFixed(1)}`);
+  await page.click('[data-test=reset-columns]');
+  await settle(page, 350);
+  await resize(page, 'name', -60);
+
+  await page.setViewportSize({ width: 1700, height: 900 });
+  await settle(page, 300);
+  l = await layout(page);
+  w = await widths(page);
+  check('wider window: last column grows', near(w.table, w.client, 1.5), `${w.table} / ${w.client}`);
+
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await settle(page, 300);
+  l = await layout(page);
+  w = await widths(page);
+  check(
+    'narrower window: columns keep their widths and scroll',
+    near(l.widths.status, 100) && w.scrollWidth > w.client,
+    `status ${l.widths.status.toFixed(1)}, scrollWidth ${w.scrollWidth} / ${w.client}`,
+  );
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await settle(page, 300);
+
+  // The new last column fills after a move.
+  await page.focus('thead th[data-dh-column="status"]');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Alt+ArrowLeft');
+  await settle(page, 350);
+  l = await layout(page);
+  w = await widths(page);
+  check(
+    'after a move the new last column fills',
+    l.order.at(-1) === 'amount' && l.widths.amount > 130 + 50 && near(l.widths.status, 100),
+    `${l.order.join(',')} ${JSON.stringify(l.widths)}`,
+  );
+  check('… and lines up with the body', rowsFollow(l) && aligned(l));
+  await page.click('[data-test=reset-columns]');
+  await settle(page, 350);
+}
+
+/** Text of the name cell of the first rendered body rows. */
+async function firstNames(page, count = 2) {
+  return page.evaluate((count) => {
+    const ths = [...document.querySelectorAll('thead th')];
+    const col = ths.findIndex((th) => th.dataset.dhColumn === 'name');
+    return [...document.querySelectorAll('tbody tr[aria-rowindex]')]
+      .slice(0, count)
+      .map((tr) => tr.children[col]?.textContent.trim());
+  }, count);
+}
+
+async function ariaSort(page) {
+  return page.evaluate(() =>
+    Object.fromEntries(
+      [...document.querySelectorAll('thead th')].map((th) => [
+        th.dataset.dhColumn,
+        th.getAttribute('aria-sort'),
+      ]),
+    ),
+  );
+}
+
+async function gripAndSort(page) {
+  console.log('\nDrag symbol and sorting');
+  const grips = await page.evaluate(() =>
+    [...document.querySelectorAll('thead th')].map((th) => {
+      const r = th.getBoundingClientRect();
+      const g = th.querySelector('.dh-drag-grip').getBoundingClientRect();
+      return { key: th.dataset.dhColumn, right: r.right - g.right, left: g.left - r.left, width: r.width };
+    }),
+  );
+  check(
+    'drag symbol at the right of every header cell',
+    grips.every((g) => g.left > g.width / 2 && g.right < 30),
+    JSON.stringify(grips.map((g) => [g.key, Math.round(g.right)])),
+  );
+
+  let sort = await ariaSort(page);
+  check(
+    'only sortable columns get aria-sort',
+    sort.num === null && sort.text === null && sort.name === 'none' && sort.amount === 'none',
+    JSON.stringify(sort),
+  );
+
+  // Scroll away first: sorting jumps back to the top.
+  await page.evaluate(() => {
+    const vp = document.querySelector('cdk-virtual-scroll-viewport');
+    vp.scrollTop = vp.scrollHeight / 2;
+  });
+  await settle(page, 300);
+  const name = await headerBox(page, 'name');
+  const clickName = () => page.mouse.click(name.x + 20, name.y + name.height / 2);
+  await clickName();
+  await settle(page, 400);
+  sort = await ariaSort(page);
+  let names = await firstNames(page);
+  const top = await page.evaluate(() => document.querySelector('cdk-virtual-scroll-viewport').scrollTop);
+  check('click sorts ascending', sort.name === 'ascending', JSON.stringify(sort));
+  check('rows are sorted and shown from the top', names[0] === 'Anna #0' && names[1] === 'Anna #10' && top === 0, `${names} @${top}`);
+  check(
+    'sort state is stored',
+    (await layout(page)).stored?.includes('"sort":{"key":"name","direction":"asc"}'),
+  );
+
+  await clickName();
+  await settle(page, 400);
+  names = await firstNames(page);
+  check('second click sorts descending', (await ariaSort(page)).name === 'descending' && names[0] === 'Jonas #999999', names.join(','));
+
+  await clickName();
+  await settle(page, 400);
+  names = await firstNames(page);
+  check('third click removes the sorting', (await ariaSort(page)).name === 'none' && names[1] === 'Ben #1', names.join(','));
+  sort = await ariaSort(page);
+
+  const text = await headerBox(page, 'text');
+  await page.mouse.click(text.x + 30, text.y + text.height / 2);
+  await settle(page, 300);
+  check('click on a column that is not sortable changes nothing', same(await ariaSort(page), sort));
+
+  await page.focus('thead th[data-dh-column="amount"]');
+  await page.keyboard.press('Enter');
+  await settle(page, 400);
+  check('Enter on a focused header sorts', (await ariaSort(page)).amount === 'ascending');
+
+  // Dragging a sortable header moves it, but must not sort.
+  const amount = await headerBox(page, 'amount');
+  const num = await headerBox(page, 'num');
+  await drag(page, { x: amount.x + 30, y: amount.y + amount.height / 2 }, { x: num.x + 5, y: num.y + num.height / 2 });
+  const l = await layout(page);
+  check(
+    'dragging a header does not sort',
+    l.order[0] === 'amount' && (await ariaSort(page)).amount === 'ascending',
+    `${l.order.join(',')} ${(await ariaSort(page)).amount}`,
+  );
+  await page.click('[data-test=reset-columns]');
+  await settle(page, 400);
+  check('reset removes the sorting', (await ariaSort(page)).amount === 'none');
+}
+
+// E2E_BROWSER=firefox uses Playwright's Firefox build (npx playwright-core install firefox).
+const browser =
+  CHANNEL === 'firefox'
+    ? await firefox.launch({ headless: !process.env.HEADED })
+    : await chromium.launch({ channel: CHANNEL, headless: !process.env.HEADED });
+const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+page.on(
+  'console',
+  (m) => (m.type() === 'error' || m.type() === 'warning') && errors.push(m.text()),
+);
+await page.goto(URL);
+await page.evaluate(() => localStorage.removeItem('dh-columns:demo-table'));
+await page.reload();
+await page.waitForSelector('tbody tr[aria-rowindex]');
+await settle(page, 300);
+
+try {
+  await basics(page);
+  await resizing(page);
+  await reordering(page);
+  await keyboard(page);
+  await heights(page);
+  await persistence(page);
+  await variants(page);
+  await reset(page);
+  await filling(page);
+  await gripAndSort(page);
+} finally {
+  console.log('');
+  check('no console errors or warnings', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await browser.close();
+}
+
+console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
+process.exit(failures ? 1 : 0);

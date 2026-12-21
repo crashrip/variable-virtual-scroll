@@ -1,0 +1,178 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  font: 14px/1.4 system-ui, sans-serif;
+  color: #1f2937;
+}
+/* The demo fills the window exactly: the table viewport takes the remaining height. */
+app-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+demo-table,
+demo-cards {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px 16px;
+}
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 0;
+}
+.search-progress {
+  font-size: 12px;
+  color: #6b7280;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  padding: 10px 16px;
+  background: #111827;
+  color: #f9fafb;
+}
+.toolbar input[type='number'] {
+  width: 110px;
+}
+.metrics {
+  padding: 6px 16px;
+  background: #f3f4f6;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.viewport {
+  flex: 1;
+  min-height: 0;
+  border: 1px solid #d1d5db;
+}
+
+/* Fixed table layout: column widths do not change when other rows are rendered. */
+table.grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.grid th,
+.grid td {
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #e5e7eb;
+}
+.grid th {
+  background: #e5e7eb;
+  box-shadow: inset 0 -2px 0 #9ca3af;
+}
+/* Column widths come from the column definitions in app.ts (table[columns]). */
+.grid td.num,
+.grid td.amount {
+  font-variant-numeric: tabular-nums;
+}
+.grid tbody tr {
+  cursor: pointer;
+}
+.grid tr.odd {
+  background: #f9fafb;
+}
+.grid tr.detail td {
+  background: #eef2ff;
+  color: #3730a3;
+  padding: 16px 24px;
+}
+.inline-detail {
+  margin-top: 8px;
+  padding: 8px;
+  background: #eef2ff;
+}
+.status {
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.status.open { background: #fef3c7; }
+.status.paid { background: #d1fae5; }
+.status.overdue { background: #fee2e2; }
+
+/* Loading row (*loadingRow) while the simulated server answers. */
+.loading-row td,
+.loading-card {
+  color: #4b5563;
+  font-style: italic;
+}
+.spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  border: 2px solid #c7d2fe;
+  border-top-color: #4f46e5;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Card list: block container, spacing only through padding and margin-bottom. */
+.cards-viewport {
+  background: #f3f4f6;
+}
+.cards-head {
+  padding: 8px 16px;
+  background: #e5e7eb;
+  box-shadow: inset 0 -2px 0 #9ca3af;
+  font-weight: 600;
+}
+.cards {
+  padding: 12px 16px 4px;
+}
+.card {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  cursor: pointer;
+}
+.card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.card-index {
+  color: #6b7280;
+  font-variant-numeric: tabular-nums;
+}
+.card-amount {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.card-text {
+  margin: 6px 0 0;
+}
+.card-detail {
+  margin: 8px 0 0;
+  padding: 8px;
+  background: #eef2ff;
+  color: #3730a3;
+  border-radius: 6px;
+}

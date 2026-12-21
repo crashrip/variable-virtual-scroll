@@ -1,0 +1,288 @@
+/*
+ * Optional global styles for variable-virtual-scroll.
+ *
+ * Sticky header inside a cdk-virtual-scroll-viewport. Where the strategy has to move the
+ * rendered items with translateY() (items in a flex or grid container), the browser does not
+ * include that in sticky positioning; the strategy publishes the compensation as
+ * --dh-sticky-offset.
+ *
+ * Usage: <thead class="dh-sticky">…</thead> in tables, <div class="dh-sticky">…</div> in lists.
+ */
+.dh-sticky > tr > th,
+.dh-sticky > tr > td,
+.dh-sticky:not(thead) {
+  position: sticky;
+  top: var(--dh-sticky-offset, 0px);
+  z-index: 1;
+}
+
+/*
+ * Columns (table[columns], [columnRow], *columnCell): resize handle, drag ghost and drop line.
+ * Colors can be adjusted with --dh-accent.
+ */
+.dh-col-header {
+  position: relative; /* containing block of the handle; .dh-sticky keeps position: sticky */
+}
+.dh-col-reorderable {
+  cursor: var(--dh-drag-cursor, move);
+  /* Horizontal touch moves drag the column (vertical ones still scroll the page). */
+  touch-action: pan-y;
+}
+/*
+ * Drag symbol at the right of the header cell (it floats right on the first line, so the
+ * cell's own padding stays untouched); hide it with .dh-drag-grip { display: none }.
+ */
+.dh-drag-grip {
+  display: inline-block;
+  float: right;
+  flex: none;
+  margin: 0.15em 0 0 6px;
+  fill: currentColor;
+  opacity: 0.35;
+  transition: opacity 0.1s;
+}
+.dh-col-reorderable:hover .dh-drag-grip,
+.dh-col-reorderable:focus-visible .dh-drag-grip {
+  opacity: 0.8;
+}
+.dh-col-reorderable:focus-visible {
+  outline: 2px solid var(--dh-accent, #2563eb);
+  outline-offset: -2px;
+}
+/*
+ * Sort indicator after the label of sortable columns (aria-sort on the cell). The symbols come
+ * from CSS, so they do not end up in the cell's text; change them with --dh-sort-asc,
+ * --dh-sort-desc and --dh-sort-none.
+ */
+.dh-col-sortable {
+  cursor: pointer;
+}
+.dh-col-sortable.dh-col-reorderable {
+  cursor: var(--dh-drag-cursor, move);
+  /* Horizontal touch moves drag the column (vertical ones still scroll the page). */
+  touch-action: pan-y;
+}
+.dh-sort-indicator {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 0.8em;
+  line-height: 1;
+  vertical-align: 0.05em;
+}
+.dh-sort-indicator::after {
+  content: var(--dh-sort-none, '\2195');
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+.dh-col-sortable:hover .dh-sort-indicator::after,
+.dh-col-sortable:focus-visible .dh-sort-indicator::after {
+  opacity: 0.4;
+}
+.dh-sort-indicator[data-direction='asc']::after {
+  content: var(--dh-sort-asc, '\25B2');
+  opacity: 1;
+}
+.dh-sort-indicator[data-direction='desc']::after {
+  content: var(--dh-sort-desc, '\25BC');
+  opacity: 1;
+}
+.dh-col-sortable:focus-visible {
+  outline: 2px solid var(--dh-accent, #2563eb);
+  outline-offset: -2px;
+}
+.dh-col-source {
+  opacity: 0.5;
+}
+/*
+ * Resize grip, centered on the column border: the right edge of a cell (.dh-resize-handle)
+ * and the left edge of the next cell (.dh-resize-handle-start) together form one grip area.
+ * A faint line marks the border permanently; it turns into the accent color on hover.
+ */
+.dh-resize-handle,
+.dh-resize-handle-start {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--dh-resize-grip, 6px);
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+}
+.dh-resize-handle {
+  right: 0;
+}
+.dh-resize-handle-start {
+  left: 0;
+}
+.dh-resize-handle-start[hidden] {
+  display: none;
+}
+.dh-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  right: 0;
+  width: 1px;
+  background: currentColor;
+  opacity: 0.25;
+  transition:
+    opacity 0.1s,
+    background-color 0.1s;
+}
+.dh-resize-handle:hover::after,
+.dh-resize-handle:focus-visible::after,
+.dh-resize-handle.dh-active::after,
+.dh-col-header:has(+ .dh-col-header > .dh-resize-handle-start:hover) > .dh-resize-handle::after,
+.dh-col-header:has(+ .dh-col-header > .dh-resize-handle-start.dh-active)
+  > .dh-resize-handle::after {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  opacity: 1;
+  background: var(--dh-accent, #2563eb);
+}
+.dh-resize-handle:focus-visible {
+  outline: none;
+}
+.dh-col-resizing,
+.dh-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+.dh-col-dragging,
+.dh-col-dragging * {
+  cursor: var(--dh-dragging-cursor, grabbing) !important;
+  user-select: none !important;
+}
+.dh-col-ghost {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10000;
+  pointer-events: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0.9;
+  background: #fff;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+  border-radius: 2px;
+}
+.dh-drop-indicator {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  width: 2px;
+  pointer-events: none;
+  background: var(--dh-accent, #2563eb);
+}
+.dh-col-ghost-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dh-col-ghost .dh-drag-grip {
+  float: none;
+  margin: 0 0 0 6px;
+  opacity: 0.8;
+}
+
+/*
+ * Search ([scrollSearch], <scroll-search-bar>). Matches are highlighted with the CSS Custom
+ * Highlight API, the selected one in a second color. Browsers without it (before Chrome 105,
+ * Safari 17.2, Firefox 140) jump to the matches without highlighting them.
+ */
+::highlight(dh-search) {
+  background-color: var(--dh-search-bg, #fde047);
+  color: var(--dh-search-color, inherit);
+}
+::highlight(dh-search-current) {
+  background-color: var(--dh-search-current-bg, #f97316);
+  color: var(--dh-search-current-color, #fff);
+}
+.dh-search-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  background: var(--dh-search-bar-bg, #fff);
+  color: var(--dh-search-bar-color, #1f2937);
+  border: 1px solid var(--dh-search-bar-border, #d1d5db);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  font: inherit;
+}
+.dh-search-input {
+  width: var(--dh-search-input-width, 14em);
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.dh-search-input:focus {
+  border-color: var(--dh-accent, #2563eb);
+}
+.dh-search-count {
+  min-width: 5.5em;
+  padding: 0 4px;
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+.dh-search-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.dh-search-button:hover:not(:disabled) {
+  background: rgb(0 0 0 / 0.07);
+}
+.dh-search-button:focus-visible {
+  outline: 2px solid var(--dh-accent, #2563eb);
+  outline-offset: -2px;
+}
+.dh-search-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.dh-search-button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Text only for screen readers (live region of the column moves). */
+.dh-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

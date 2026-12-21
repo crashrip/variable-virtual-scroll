@@ -1,0 +1,46 @@
+name: Publish to npm
+
+# Runs when a version tag is pushed, e.g. `git tag v0.1.0 && git push origin v0.1.0`.
+# The tag must match the version in projects/variable-virtual-scroll/package.json.
+#
+# Authentication, one of:
+# - npm trusted publishing (recommended): on npmjs.com, package settings → "Trusted publisher" →
+#   GitHub Actions, repository crashrip/variable-virtual-scroll, workflow publish.yml. No token needed.
+# - a granular npm access token as the repository secret NPM_TOKEN.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  id-token: write # trusted publishing and provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - name: Check that the tag matches the package version
+        run: |
+          version=$(node -p "require('./projects/variable-virtual-scroll/package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package version $version"
+            exit 1
+          fi
+      - run: npm test -- --watch=false
+      - run: npm run build:lib
+      - name: Publish
+        working-directory: dist/variable-virtual-scroll
+        # Versions with a pre-release suffix (0.2.0-rc.1) go to the "next" tag instead of "latest".
+        run: |
+          tag=latest
+          case "$GITHUB_REF_NAME" in *-*) tag=next ;; esac
+          npm publish --provenance --access public --tag "$tag"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

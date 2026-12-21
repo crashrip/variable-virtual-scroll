@@ -1,0 +1,45 @@
+{
+  "name": "variable-virtual-scroll",
+  "version": "0.1.0",
+  "description": "Dynamic height virtual scroll strategy for the Angular CDK: tables and lists with millions of rows, resizable and sortable columns, load more, search with highlighting.",
+  "keywords": [
+    "angular",
+    "cdk",
+    "virtual-scroll",
+    "virtual-scrolling",
+    "dynamic-height",
+    "variable-height",
+    "autosize",
+    "table",
+    "list",
+    "infinite-scroll",
+    "column-resize",
+    "search-highlight"
+  ],
+  "license": "MIT",
+  "author": "crashrip",
+  "homepage": "https://github.com/crashrip/variable-virtual-scroll#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/crashrip/variable-virtual-scroll.git",
+    "directory": "projects/variable-virtual-scroll"
+  },
+  "bugs": {
+    "url": "https://github.com/crashrip/variable-virtual-scroll/issues"
+  },
+  "exports": {
+    "./styles/*": "./styles/*"
+  },
+  "peerDependencies": {
+    "@angular/cdk": "^21.0.0",
+    "@angular/common": "^21.0.0",
+    "@angular/core": "^21.0.0",
+    "rxjs": "^7.4.0"
+  },
+  "dependencies": {
+    "tslib": "^2.3.0"
+  },
+  "sideEffects": [
+    "*.css"
+  ]
+}

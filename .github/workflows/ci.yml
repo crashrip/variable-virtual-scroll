@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test -- --watch=false
+      - run: npm run build:lib
+      - run: npx ng build demo
+      - name: Check the package contents
+        working-directory: dist/variable-virtual-scroll
+        run: |
+          npm pack --dry-run 2>&1 | tee pack.txt
+          grep -q "styles/dynamic-height.css" pack.txt
+          grep -q "LICENSE" pack.txt
+
+  e2e:
+    name: Browser checks (Chrome)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Start the demo
+        run: |
+          npx ng serve demo --port 4321 > serve.log 2>&1 &
+          for i in $(seq 1 120); do
+            curl -sf http://localhost:4321/ > /dev/null && exit 0
+            sleep 2
+          done
+          cat serve.log
+          exit 1
+      # Uses the Chrome that is preinstalled on the GitHub runner (playwright-core, channel "chrome").
+      # The frame-exact checks (e2e:drag, e2e:end, e2e:screencast) need a visible window and run locally.
+      - run: npm run e2e
+      - run: npm run e2e:columns
+      - run: npm run e2e:list
+      - run: npm run e2e:search
+      - run: npm run e2e:infinite

@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to this package are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
+
+## [0.1.0] - unreleased
+
+First public release.
+
+### Added
+
+- `cdk-virtual-scroll-viewport[dynamicHeight]`: virtual scroll strategy for items of unknown, varying
+  height. Measures items after rendering, keeps the visible item anchored, compresses content above
+  8M px, renders new items in the same frame and keeps a sticky header in place.
+- Tables and block lists (`<div>`, `<ul>`/`<ol>`): placeholder elements before and after the rendered
+  items; `aria-rowindex`/`aria-rowcount` for tables, `aria-posinset`/`aria-setsize` for lists.
+- `table[columns]` with `columnRow` and `*columnCell`: resizable and reorderable columns (mouse and
+  keyboard), persistence in `localStorage` or custom storage, the rightmost column fills leftover width.
+- Sorting by one column (ascending, descending, none) with `sortable` and `[(sort)]`; the strategy drops
+  measured heights and scrolls to the top when the sort changes. `expectReorder()` for other reorderings.
+- Load more: `[loadMore]`, `[hasMore]`, `loadMoreThreshold`, and a `*loadingRow` that appears only when
+  loading takes longer than `loadingIndicatorDelay`. Automatic retry with backoff after errors,
+  `loadError` signal and `retryLoad()`.
+- Search: `[scrollSearch]` with `searchHits`, navigation through several matches inside one item,
+  highlighting with the CSS Custom Highlight API, `<scroll-search-bar>`, `findHits` and `countMatches`.
+- `provideDynamicHeightLabels` for all texts (English defaults); labels that name a column are functions.
+- `(layoutChange)` on `table[columns]` reports width, order and sort changes, also from API calls.
+- Accessibility: resize handles are ARIA separators with value, range and column name; moved columns
+  and search results are announced in live regions; `aria-rowcount`/`aria-setsize` are `-1` while more
+  data can be loaded.
+- Server-side rendering: no DOM access outside the browser.

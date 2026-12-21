@@ -1,0 +1,203 @@
+<header class="toolbar">
+  <strong>variable-virtual-scroll</strong>
+
+  <label>
+    Ansicht
+    <select autocomplete="off" (change)="setView($any($event.target).value)" data-test="view">
+      @for (v of views; track v.value) {
+        <option [value]="v.value" [selected]="v.value === view()">{{ v.label }}</option>
+      }
+    </select>
+  </label>
+
+  @if (view() !== 'infinite') {
+    <label>
+      Rows
+      <!-- [selected] on the options: [value] on the select would be applied before @for creates them. -->
+      <select autocomplete="off" (change)="setSize($any($event.target).value)" data-test="size">
+        @for (s of sizes; track s) {
+          <option [value]="s" [selected]="s === size()">{{ s.toLocaleString() }}</option>
+        }
+      </select>
+    </label>
+  }
+
+  @if (view() === 'table') {
+    <label>
+      Row rendering
+      <select
+        autocomplete="off"
+        [value]="variant()"
+        (change)="setVariant($any($event.target).value)"
+        data-test="variant"
+      >
+        <option value="template">ngTemplateOutlet + detail row</option>
+        <option value="component">ngComponentOutlet, host = tr</option>
+        <option value="contents">ngComponentOutlet, display: contents</option>
+      </select>
+    </label>
+  }
+
+  @if (view() === 'infinite') {
+    <label>
+      Ladezeit
+      <select autocomplete="off" (change)="delay.set(+$any($event.target).value)" data-test="delay">
+        @for (d of delays; track d) {
+          <option [value]="d" [selected]="d === delay()">{{ d }} ms</option>
+        }
+      </select>
+    </label>
+    <label>
+      Darstellung
+      <select
+        autocomplete="off"
+        (change)="infiniteDisplay.set($any($event.target).value)"
+        data-test="infinite-display"
+      >
+        <option value="table" [selected]="infiniteDisplay() === 'table'">Tabelle</option>
+        <option value="cards" [selected]="infiniteDisplay() === 'cards'">Karten</option>
+      </select>
+    </label>
+    <span data-test="loaded">{{ loaded().length }} / 2000 geladen</span>
+    <button (click)="resetLoaded()" data-test="reset-loaded">Neu laden</button>
+  }
+
+  <label>
+    Jump to index
+    <input
+      type="number"
+      [ngModel]="jumpTo()"
+      (ngModelChange)="jumpTo.set($event)"
+      min="0"
+      data-test="jump-input"
+    />
+  </label>
+  <label
+    ><input type="checkbox" [ngModel]="smooth()" (ngModelChange)="smooth.set($event)" />
+    smooth</label
+  >
+  <button (click)="jump()" data-test="jump">Go</button>
+  @if (view() !== 'infinite') {
+    <button (click)="reverse()" data-test="reverse">Reverse order</button>
+  }
+  @if (view() === 'table') {
+    <button (click)="resetColumns()" data-test="reset-columns">Reset columns</button>
+  }
+</header>
+
+@if (metrics(); as m) {
+  <div class="metrics" data-test="metrics">
+    first visible: <b data-test="first-visible">{{ firstVisible() }}</b> · rendered:
+    {{ m.renderedRange.start }}–{{ m.renderedRange.end }} ({{
+      m.renderedRange.end - m.renderedRange.start
+    }}) · measured: {{ m.measuredCount.toLocaleString() }} · estimate:
+    {{ m.estimatedRowHeight.toFixed(1) }}px · height: {{ (m.logicalSize / 1e6).toFixed(2) }}M px
+    logical / {{ (m.physicalSize / 1e6).toFixed(2) }}M px physical · ratio: {{ m.ratio.toFixed(3) }}
+  </div>
+}
+
+@switch (view()) {
+  @case ('table') {
+    <demo-table
+      [rows]="rows$"
+      [headerTemplate]="header"
+      [rowTemplate]="
+        variant() === 'template' ? templateRow : variant() === 'component' ? componentRow : contentsRow
+      "
+      [trackBy]="trackById"
+      [estimatedRowHeight]="60"
+      [columns]="columns"
+      storageKey="demo-table"
+      [(sort)]="sort"
+      [(query)]="query"
+      [searchHits]="hits()"
+      [searchPending]="searchProgress() !== null"
+      (firstVisibleIndexChange)="firstVisible.set($event)"
+    >
+      @if (searchProgress() !== null) {
+        <span class="search-progress" data-test="search-progress"
+          >Suche läuft … {{ ((searchProgress() ?? 0) * 100).toFixed(0) }} %</span
+        >
+      }
+    </demo-table>
+  }
+  @case ('cards') {
+    <demo-cards
+      [rows]="rows$"
+      [(query)]="query"
+      [searchHits]="hits()"
+      [searchPending]="searchProgress() !== null"
+      (firstVisibleIndexChange)="firstVisible.set($event)"
+    >
+      @if (searchProgress() !== null) {
+        <span class="search-progress" data-test="search-progress"
+          >Suche läuft … {{ ((searchProgress() ?? 0) * 100).toFixed(0) }} %</span
+        >
+      }
+    </demo-cards>
+  }
+  @case ('infinite') {
+    @if (infiniteDisplay() === 'table') {
+      <demo-table
+        [rows]="loaded()"
+        [headerTemplate]="header"
+        [rowTemplate]="templateRow"
+        [trackBy]="trackById"
+        [estimatedRowHeight]="60"
+        [columns]="infiniteColumns"
+        storageKey="demo-infinite"
+        [(query)]="query"
+        [searchHits]="loadedHits()"
+        [loadMore]="loadMore()"
+        [hasMore]="hasMore()"
+        (firstVisibleIndexChange)="firstVisible.set($event)"
+      />
+    } @else {
+      <demo-cards
+        [rows]="loaded()"
+        [(query)]="query"
+        [searchHits]="loadedHits()"
+        [loadMore]="loadMore()"
+        [hasMore]="hasMore()"
+        (firstVisibleIndexChange)="firstVisible.set($event)"
+      />
+    }
+  }
+}
+
+<!-- All templates are declared here, outside the table component that renders them. -->
+<ng-template #header>
+  <!-- Drag a header to move the column, drag its border to resize it, click to sort. -->
+  <tr columnRow>
+    <th *columnCell="'num'">#</th>
+    <th *columnCell="'name'">Name</th>
+    <th *columnCell="'text'">Text (click a row to expand)</th>
+    <th *columnCell="'amount'">Amount</th>
+    <th *columnCell="'status'">Status</th>
+  </tr>
+</ng-template>
+
+<ng-template #templateRow let-row let-i="index">
+  <tr columnRow [class.odd]="i % 2 === 1" (click)="state.toggle(row.id)" [attr.data-index]="i">
+    <td *columnCell="'num'" class="num">{{ i }}</td>
+    <td *columnCell="'name'">{{ row.name }}</td>
+    <td *columnCell="'text'" class="text">{{ row.text }}</td>
+    <td *columnCell="'amount'" class="amount">{{ row.amount | currency: 'EUR' }}</td>
+    <td *columnCell="'status'">
+      <span class="status" [class]="row.status">{{ row.status }}</span>
+    </td>
+  </tr>
+  @if (state.isExpanded(row.id)) {
+    <tr class="detail">
+      <td colspan="5">Detail row for {{ row.name }}: {{ row.text }} {{ row.text }}</td>
+    </tr>
+  }
+</ng-template>
+
+<ng-template #componentRow let-row let-i="index">
+  <ng-container *ngComponentOutlet="TrRowComponent; inputs: { row: row, index: i }" />
+</ng-template>
+
+<ng-template #contentsRow let-row let-i="index">
+  <ng-container *ngComponentOutlet="ContentsRowComponent; inputs: { row: row, index: i }" />
+</ng-template>
