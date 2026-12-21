@@ -55,7 +55,7 @@ The CI workflow (`.github/workflows/ci.yml`) runs the unit tests, both builds, a
 npm run build:lib
 cd dist/variable-virtual-scroll && npm pack
 # in the target project:
-npm i <path>/variable-virtual-scroll-0.1.0.tgz
+npm i <path>/variable-virtual-scroll-0.2.0.tgz
 ```
 
 Note: npm 8.6 fails with this workspace (`Cannot read properties of null (reading 'edgesOut')`). Use npm 10 or later, for example `npx npm@11 install`.
@@ -63,7 +63,7 @@ Note: npm 8.6 fails with this workspace (`Cannot read properties of null (readin
 ## Releasing
 
 1. Update the version in `projects/variable-virtual-scroll/package.json` and the entry in `projects/variable-virtual-scroll/CHANGELOG.md`.
-2. Commit, then tag and push: `git tag v0.1.0 && git push origin main v0.1.0`.
+2. Commit, then tag and push: `git tag v0.2.0 && git push origin main v0.2.0`.
 3. The workflow `.github/workflows/publish.yml` checks that the tag matches the version, runs the tests, builds and publishes with provenance. Versions with a suffix such as `0.2.0-rc.1` are published under the `next` tag.
 
 Authentication for publishing: set up npm trusted publishing for this repository and the workflow `publish.yml` on npmjs.com (no token needed), or add a granular npm access token as the repository secret `NPM_TOKEN`. The very first version of a new package usually has to exist before trusted publishing can be configured: publish it once locally (`npm run build:lib`, then `npm publish --access public` in `dist/variable-virtual-scroll`) or with the token.
