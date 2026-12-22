@@ -18,6 +18,11 @@ export type ScrollInputMode =
  * removed by calling `physicalTarget()` while idle and writing the result to `scrollTop`.
  *
  * If no compression is needed (`ratio === 1`), the logical position equals the physical one.
+ *
+ * While the scrollbar is dragged, the physical size can be held fixed (`fixedPhysicalSize`):
+ * Chrome drops the pointer movement of every drag step in which the scroll height changes,
+ * so the thumb would fall behind the cursor. The ratio then follows the logical size and may
+ * also be below 1.
  */
 export class ScrollMapper {
   /** Logical scroll position (source of truth for rendering). */
@@ -39,8 +44,9 @@ export class ScrollMapper {
     return this._ratio;
   }
 
+  /** Whether logical and physical positions differ (compressed, or a fixed physical size). */
   get scaled(): boolean {
-    return this._ratio > 1;
+    return this._ratio !== 1;
   }
 
   get maxLogical(): number {
@@ -53,15 +59,21 @@ export class ScrollMapper {
 
   /**
    * Updates the sizes and recomputes the ratio.
+   * @param fixedPhysicalSize keep this physical size instead of deriving it (scrollbar drag)
    * @returns the physical content size to apply to the spacer
    */
-  setSizes(logicalSize: number, viewportSize: number, maxPhysicalSize: number): number {
+  setSizes(
+    logicalSize: number,
+    viewportSize: number,
+    maxPhysicalSize: number,
+    fixedPhysicalSize: number | null = null,
+  ): number {
     this.logicalSize = Math.max(0, logicalSize);
     this.viewportSize = Math.max(0, viewportSize);
     const cap = Math.max(maxPhysicalSize, this.viewportSize * 2);
-    this._physicalSize = Math.min(this.logicalSize, cap);
+    this._physicalSize = fixedPhysicalSize ?? Math.min(this.logicalSize, cap);
     const maxP = this.maxPhysical;
-    this._ratio = maxP > 0 && this.logicalSize > this._physicalSize ? this.maxLogical / maxP : 1;
+    this._ratio = maxP > 0 && this.logicalSize !== this._physicalSize ? this.maxLogical / maxP : 1;
     // The logical position is kept; callers sync the physical one afterwards (setLogical).
     this.logical = clamp(this.logical, 0, this.maxLogical);
     return this._physicalSize;

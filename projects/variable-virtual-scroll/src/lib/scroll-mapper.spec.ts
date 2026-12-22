@@ -59,6 +59,27 @@ describe('ScrollMapper', () => {
     expect(m.physical).toBe(2_000_000);
   });
 
+  it('keeps a fixed physical size and maps proportionally in both directions', () => {
+    const m = new ScrollMapper();
+    m.setSizes(100_000, 1000, 8_000_000);
+    expect(m.scaled).toBe(false);
+    // Content shrank while dragging: physical stays 100k, ratio below 1.
+    expect(m.setSizes(90_000, 1000, 8_000_000, 100_000)).toBe(100_000);
+    expect(m.scaled).toBe(true);
+    expect(m.ratio).toBeCloseTo(89_000 / 99_000, 9);
+    expect(m.onScroll(49_500, 'absolute')).toBeCloseTo(44_500, 6);
+    expect(m.onScroll(99_000, 'absolute')).toBe(89_000); // the end stays reachable
+    // Grew instead: ratio above 1.
+    m.setSizes(110_000, 1000, 8_000_000, 100_000);
+    expect(m.onScroll(98_999, 'absolute')).toBeCloseTo(98_999 * (109_000 / 99_000), 6);
+    // Released: back to the identity, the logical position is kept.
+    const logical = m.logical;
+    expect(m.setSizes(110_000, 1000, 8_000_000)).toBe(110_000);
+    expect(m.scaled).toBe(false);
+    expect(m.logical).toBe(logical);
+    expect(m.physicalTarget()).toBe(logical);
+  });
+
   it('clamps when the content shrinks', () => {
     const m = new ScrollMapper();
     m.setSizes(10_000, 500, 1_000_000);

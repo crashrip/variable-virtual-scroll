@@ -4,6 +4,15 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+### Fixed
+
+- Chrome: when dragging the scrollbar in a list that is not compressed (below about 8M px, e.g.
+  1,000 or 100,000 rows), the thumb fell far behind the cursor. Chrome drops the pointer movement
+  of every drag step in which the scroll height changes, and newly measured rows change it. The
+  scroll height is now held fixed while dragging and applied when the scrollbar is released.
+
 ## [0.2.1] - 2026-12-22
 
 ### Added

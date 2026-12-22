@@ -198,6 +198,13 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
   private trailingHeight = 0;
   /** Range last requested from the viewport. */
   private range: ListRange = { start: 0, end: 0 };
+  /**
+   * Physical scroll height held fixed while the scrollbar is dragged, `null` otherwise. Chrome
+   * drops the pointer movement of every drag step in which the scroll height changes (rows
+   * measured at a different height than estimated), so the thumb would fall far behind the
+   * cursor. Applied when the drag ends (`onScrollbarReleased`).
+   */
+  private frozenPhysicalSize: number | null = null;
   /** Whether a sticky header (`.dh-sticky`) was found during the last measurement. */
   private hasStickyHeader = false;
   /** Last offset written to the wrapper transform, to skip identical writes. */
@@ -271,7 +278,7 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
     // The browser's own scroll anchoring would correct a second time.
     host.style.setProperty('overflow-anchor', 'none');
     if (this.scrollElement) {
-      this.input.connect(this.scrollElement, () => this.scheduleIdle());
+      this.input.connect(this.scrollElement, () => this.onScrollbarReleased());
     }
     this.watchHostHeight();
     if (this.wrapper) {
@@ -933,10 +940,17 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
       return;
     }
     const logicalSize = this.leadingHeight + this.heights.total + this.trailingHeight;
+    // While the scrollbar is dragged, the scroll height stays as it was (see `frozenPhysicalSize`).
+    if (this.input.isDragging) {
+      this.frozenPhysicalSize ??= this.mapper.physicalSize;
+    } else {
+      this.frozenPhysicalSize = null;
+    }
     const physicalSize = this.mapper.setSizes(
       logicalSize,
       vp.getViewportSize(),
       this.config.maxPhysicalHeight,
+      this.frozenPhysicalSize,
     );
     vp.setTotalContentSize(physicalSize);
     // The viewport applies the size during the next change detection. Writing it now lets a
@@ -945,6 +959,21 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
     if (this.spacer && this.spacer.style.height !== height) {
       this.spacer.style.height = height;
     }
+  }
+
+  /**
+   * The scrollbar drag ended: apply the real scroll height again. The content stays where it
+   * is; only the scrollbar moves to the matching position.
+   */
+  private onScrollbarReleased(): void {
+    if (this.frozenPhysicalSize !== null && this.viewport && !this.isHidden()) {
+      this.frozenPhysicalSize = null;
+      this.syncScrollPosition();
+      this.updateTotalSize();
+      this.applyLogicalOffset(this.mapper.logical);
+      this.placeRenderedRows();
+    }
+    this.scheduleIdle();
   }
 
   private writeScrollTop(physical: number): void {

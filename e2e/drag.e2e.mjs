@@ -1,5 +1,6 @@
 // Drags the scrollbar thumb in a small window and samples every painted frame: is the sticky
-// header at the top, and is the visible area covered with rows? Run against a dev server:
+// header at the top, and is the visible area covered with rows? Also: does the thumb keep up
+// with the cursor without compression? Run against a dev server:
 //   npx ng serve demo --port 4321
 //   node e2e/drag.e2e.mjs            (E2E_URL, E2E_BROWSER=chrome|msedge, HEADED=1, ROWS=1000000)
 import { chromium } from 'playwright-core';
@@ -108,6 +109,50 @@ await page.setViewportSize({ width: 700, height: 500 });
 await page.waitForTimeout(500);
 results.push(await drag('slow drag, smaller window', 20, 150, 90));
 results.push(await wheel('wheel, smaller window'));
+
+/**
+ * Chrome drops the pointer movement of every drag step in which the scroll height changes, so
+ * the thumb would fall behind the cursor. Without compression (few rows) the height changes
+ * with every newly measured row unless the strategy holds it fixed while dragging.
+ */
+async function thumbFollowsCursor(rows) {
+  await page.setViewportSize({ width: 926, height: 820 });
+  await page.selectOption('[data-test="size"]', rows);
+  await page.waitForTimeout(600);
+  box = await page.locator('cdk-virtual-scroll-viewport').boundingBox();
+  const x = box.x + box.width - 6;
+  const ratio = async (dist) => {
+    await page.evaluate(() => (document.querySelector('cdk-virtual-scroll-viewport').scrollTop = 0));
+    await page.waitForTimeout(300);
+    await page.mouse.move(x, box.y + 22);
+    await page.mouse.down();
+    const heights = new Set();
+    for (let i = 1; i <= 30; i++) {
+      await page.mouse.move(x, box.y + 22 + (dist * i) / 30);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      heights.add(await page.evaluate(() => document.querySelector('cdk-virtual-scroll-viewport').scrollHeight));
+    }
+    const f = await page.evaluate(() => {
+      const vp = document.querySelector('cdk-virtual-scroll-viewport');
+      return vp.scrollTop / (vp.scrollHeight - vp.clientHeight);
+    });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    return { f, heightChanges: heights.size - 1 };
+  };
+  const dist = box.height * 0.5;
+  const { f, heightChanges } = await ratio(dist);
+  // The thumb travels a bit faster than the cursor's share of the viewport (arrow buttons):
+  // it must at least keep up with it.
+  const ok = f >= (dist / box.height) * 0.95 && heightChanges === 0;
+  console.log(
+    `thumb follows the cursor (${rows} rows): thumb at ${(f * 100).toFixed(1)}% after the cursor moved ` +
+      `${((dist / box.height) * 100).toFixed(0)}% · scroll height changed ${heightChanges} times while dragging` +
+      (ok ? '' : '  ✘'),
+  );
+  return { badHeader: ok ? 0 : 1, blank: 0 };
+}
+results.push(await thumbFollowsCursor('1000'));
 
 await browser.close();
 const failed = results.some((r) => r.badHeader > 0 || r.blank > 0);

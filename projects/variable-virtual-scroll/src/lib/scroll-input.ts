@@ -66,6 +66,11 @@ export class ScrollInputTracker {
     this.teardown = [];
   }
 
+  /** Whether the scrollbar is being dragged right now. */
+  get isDragging(): boolean {
+    return this.dragging;
+  }
+
   /** Records a scroll event at `now` and returns how to map it. */
   onScroll(now: number): ScrollInputMode {
     const mode: ScrollInputMode = this.dragging
