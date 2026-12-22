@@ -64,6 +64,29 @@ Important:
 2. The same rule as for `cdkVirtualFor` itself applies: `*cdkVirtualFor` must be **inside** the viewport in the template. Where the row templates are declared does not matter.
 3. The viewport needs a fixed height (CSS), as usual with the CDK.
 
+### Apps with NgModules
+
+An `@NgModule` cannot import the arrays `DYNAMIC_HEIGHT`, `DYNAMIC_HEIGHT_COLUMNS` and `DYNAMIC_HEIGHT_SEARCH` (TypeScript reports `… is 'readonly' and cannot be assigned to the mutable type 'any[]'`). Import the matching modules instead; they contain the same directives:
+
+```ts
+import { ScrollingModule } from '@angular/cdk/scrolling';
+import { DynamicHeightColumnsModule, DynamicHeightModule, DynamicHeightSearchModule } from 'variable-virtual-scroll';
+
+@NgModule({
+  declarations: [CustomerListComponent],
+  imports: [ScrollingModule, DynamicHeightModule, DynamicHeightColumnsModule, DynamicHeightSearchModule],
+})
+export class CustomersModule {}
+```
+
+| Array (standalone) | Module (`@NgModule`) |
+|---|---|
+| `DYNAMIC_HEIGHT` | `DynamicHeightModule` |
+| `DYNAMIC_HEIGHT_COLUMNS` | `DynamicHeightColumnsModule` |
+| `DYNAMIC_HEIGHT_SEARCH` | `DynamicHeightSearchModule` |
+
+The rules above apply per module: the module that declares the component with `*cdkVirtualFor` needs `DynamicHeightModule`, and every module with column templates needs `DynamicHeightColumnsModule`.
+
 ### Supported row shapes
 
 | Shape | Example |

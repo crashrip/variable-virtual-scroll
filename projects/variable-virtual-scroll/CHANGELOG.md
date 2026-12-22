@@ -13,6 +13,9 @@ All notable changes to this package are documented here. The format follows
   selected match into view in scroll containers and the window.
 - `SearchController`: the common API of `[scrollSearch]` and `[searchHighlight]` for your own
   search bar. `<scroll-search-bar>` accepts either.
+- `DynamicHeightModule`, `DynamicHeightColumnsModule` and `DynamicHeightSearchModule` for apps
+  that declare their components in an `@NgModule`, which cannot import the read-only arrays
+  `DYNAMIC_HEIGHT`, `DYNAMIC_HEIGHT_COLUMNS` and `DYNAMIC_HEIGHT_SEARCH`.
 
 ### Changed
 

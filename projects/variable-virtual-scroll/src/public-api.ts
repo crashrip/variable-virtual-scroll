@@ -83,3 +83,7 @@ export { ScrollSearchDirective, SearchHighlightDirective, ScrollSearchBar };
  * `[searchHighlight]` on any other element, and the optional `<scroll-search-bar>`.
  */
 export const DYNAMIC_HEIGHT_SEARCH = [ScrollSearchDirective, SearchHighlightDirective, ScrollSearchBar] as const;
+
+// ------------------------------------------------------------------ NgModules
+
+export { DynamicHeightColumnsModule, DynamicHeightModule, DynamicHeightSearchModule } from './lib/modules';

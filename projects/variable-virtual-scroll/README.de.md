@@ -48,6 +48,29 @@ Wichtig:
 2. Es gilt dieselbe Regel wie für `cdkVirtualFor` selbst: `*cdkVirtualFor` muss im Template **innerhalb** des Viewports stehen. Wo die Zeilen-Templates deklariert sind, spielt keine Rolle.
 3. Der Viewport braucht eine feste Höhe (CSS), wie beim CDK üblich.
 
+### Apps mit NgModules
+
+Ein `@NgModule` kann die Arrays `DYNAMIC_HEIGHT`, `DYNAMIC_HEIGHT_COLUMNS` und `DYNAMIC_HEIGHT_SEARCH` nicht importieren (TypeScript meldet `… is 'readonly' and cannot be assigned to the mutable type 'any[]'`). Stattdessen die passenden Module importieren; sie enthalten dieselben Direktiven:
+
+```ts
+import { ScrollingModule } from '@angular/cdk/scrolling';
+import { DynamicHeightColumnsModule, DynamicHeightModule, DynamicHeightSearchModule } from 'variable-virtual-scroll';
+
+@NgModule({
+  declarations: [CustomerListComponent],
+  imports: [ScrollingModule, DynamicHeightModule, DynamicHeightColumnsModule, DynamicHeightSearchModule],
+})
+export class CustomersModule {}
+```
+
+| Array (standalone) | Modul (`@NgModule`) |
+|---|---|
+| `DYNAMIC_HEIGHT` | `DynamicHeightModule` |
+| `DYNAMIC_HEIGHT_COLUMNS` | `DynamicHeightColumnsModule` |
+| `DYNAMIC_HEIGHT_SEARCH` | `DynamicHeightSearchModule` |
+
+Die Regeln oben gelten pro Modul: Das Modul, das die Komponente mit `*cdkVirtualFor` deklariert, braucht `DynamicHeightModule`, und jedes Modul mit Spalten-Templates braucht `DynamicHeightColumnsModule`.
+
 ### Unterstützte Zeilenformen
 
 | Form | Beispiel |
