@@ -4,6 +4,14 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
+## [0.2.1] - 2026-12-22
+
+### Added
+
+- `DynamicHeightModule`, `DynamicHeightColumnsModule` and `DynamicHeightSearchModule` for apps
+  that declare their components in an `@NgModule`, which cannot import the read-only arrays
+  `DYNAMIC_HEIGHT`, `DYNAMIC_HEIGHT_COLUMNS` and `DYNAMIC_HEIGHT_SEARCH`.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
@@ -13,9 +21,6 @@ All notable changes to this package are documented here. The format follows
   selected match into view in scroll containers and the window.
 - `SearchController`: the common API of `[scrollSearch]` and `[searchHighlight]` for your own
   search bar. `<scroll-search-bar>` accepts either.
-- `DynamicHeightModule`, `DynamicHeightColumnsModule` and `DynamicHeightSearchModule` for apps
-  that declare their components in an `@NgModule`, which cannot import the read-only arrays
-  `DYNAMIC_HEIGHT`, `DYNAMIC_HEIGHT_COLUMNS` and `DYNAMIC_HEIGHT_SEARCH`.
 
 ### Changed
 

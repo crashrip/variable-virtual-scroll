@@ -33,9 +33,20 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match package version $version"
             exit 1
           fi
-      - run: npm test -- --watch=false
-      - run: npm run build:lib
+      - name: Skip versions that are already on npm
+        id: exists
+        run: |
+          version=$(node -p "require('./projects/variable-virtual-scroll/package.json').version")
+          if npm view "variable-virtual-scroll@$version" version >/dev/null 2>&1; then
+            echo "::notice::variable-virtual-scroll@$version is already on npm, nothing to publish"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.exists.outputs.published != 'true'
+        run: npm test -- --watch=false
+      - if: steps.exists.outputs.published != 'true'
+        run: npm run build:lib
       - name: Publish
+        if: steps.exists.outputs.published != 'true'
         working-directory: dist/variable-virtual-scroll
         # Versions with a pre-release suffix (0.2.0-rc.1) go to the "next" tag instead of "latest".
         run: |
