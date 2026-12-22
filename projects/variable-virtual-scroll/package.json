@@ -1,6 +1,6 @@
 {
   "name": "variable-virtual-scroll",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Dynamic height virtual scroll strategy for the Angular CDK: tables and lists with millions of rows, resizable and sortable columns, load more, search with highlighting.",
   "keywords": [
     "angular",
