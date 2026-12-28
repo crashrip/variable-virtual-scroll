@@ -69,15 +69,28 @@ describe('ScrollMapper', () => {
     expect(m.ratio).toBeCloseTo(89_000 / 99_000, 9);
     expect(m.onScroll(49_500, 'absolute')).toBeCloseTo(44_500, 6);
     expect(m.onScroll(99_000, 'absolute')).toBe(89_000); // the end stays reachable
-    // Grew instead: ratio above 1.
+    // Grew instead: ratio above 1. The drag continues from where the content is.
     m.setSizes(110_000, 1000, 8_000_000, 100_000);
-    expect(m.onScroll(98_999, 'absolute')).toBeCloseTo(98_999 * (109_000 / 99_000), 6);
+    expect(m.onScroll(49_500, 'absolute')).toBeCloseTo(44_500, 6);
+    expect(m.onScroll(74_250, 'absolute')).toBeCloseTo((44_500 + 109_000) / 2, 6);
     // Released: back to the identity, the logical position is kept.
     const logical = m.logical;
     expect(m.setSizes(110_000, 1000, 8_000_000)).toBe(110_000);
     expect(m.scaled).toBe(false);
     expect(m.logical).toBe(logical);
     expect(m.physicalTarget()).toBe(logical);
+  });
+
+  it('does not jump when the content grows during a scrollbar drag', () => {
+    const m = new ScrollMapper();
+    m.setSizes(3000, 500, 8_000_000);
+    m.setSizes(3000, 500, 8_000_000, 3000);
+    expect(m.scaled).toBe(true); // held fixed, even while the sizes are still equal
+    m.onScroll(1000, 'absolute');
+    m.setSizes(6000, 500, 8_000_000, 3000); // a tall row was measured
+    expect(m.onScroll(1010, 'absolute')).toBeCloseTo(1000 + (10 * 4500) / 1500, 6);
+    expect(m.onScroll(2500, 'absolute')).toBe(5500);
+    expect(m.onScroll(0, 'absolute')).toBe(0);
   });
 
   it('clamps when the content shrinks', () => {

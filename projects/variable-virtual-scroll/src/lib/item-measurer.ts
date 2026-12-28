@@ -125,6 +125,17 @@ export class ItemMeasurer {
     this.observed.clear();
   }
 
+  /**
+   * Calls `onChange` before the next paint even if no row changes its size: observing an
+   * element again always reports it once.
+   */
+  requestMeasure(): void {
+    for (const el of this.observed) {
+      this.resizeObserver?.unobserve(el);
+      this.resizeObserver?.observe(el);
+    }
+  }
+
   measure(views: ViewContainerRef, contentWrapper: HTMLElement): MeasureResult {
     const boxes: ItemBox[] = [];
     const seen = new Set<Element>();

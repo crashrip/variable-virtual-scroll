@@ -4,6 +4,18 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+### Fixed
+
+- The content jumped while dragging the scrollbar through a short list (e.g. after filtering) with
+  very different row heights: each newly measured row changed the mapping from the scrollbar to the
+  content. The drag now continues from the current position.
+- After `expectReorder()`, rows that stayed rendered (e.g. a filter that keeps the first rows) were
+  not measured again until the next range change, which then corrected all heights at once.
+- Rendered rows near the end could still change the scroll height during a scrollbar drag, so the
+  thumb fell behind the cursor in Chrome.
+
 ## [0.2.2] - 2026-12-22
 
 ### Fixed

@@ -10,6 +10,7 @@
     "build:lib": "ng build variable-virtual-scroll",
     "e2e": "node e2e/demo.e2e.mjs",
     "e2e:drag": "node e2e/drag.e2e.mjs",
+    "e2e:drag-filtered": "node e2e/drag-filtered.e2e.mjs",
     "e2e:screencast": "node e2e/screencast.e2e.mjs",
     "e2e:end": "node e2e/end-screencast.e2e.mjs",
     "e2e:columns": "node e2e/columns.e2e.mjs",

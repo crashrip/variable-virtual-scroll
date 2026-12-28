@@ -2,7 +2,7 @@
 export type ScrollInputMode =
   /** Wheel, touch or keyboard: move the content 1:1. */
   | 'relative'
-  /** Scrollbar drag: map the thumb position proportionally. */
+  /** Scrollbar drag: move proportionally, from the current position to the start or end. */
   | 'absolute'
   /** Unknown: small steps are relative, jumps larger than the viewport are absolute. */
   | 'auto';
@@ -34,6 +34,8 @@ export class ScrollMapper {
   private _physicalSize = 0;
   private viewportSize = 0;
   private _ratio = 1;
+  /** Whether the physical size is held fixed (scrollbar drag). */
+  private held = false;
 
   /** Physical size of the scroll content (the spacer height). */
   get physicalSize(): number {
@@ -46,7 +48,7 @@ export class ScrollMapper {
 
   /** Whether logical and physical positions differ (compressed, or a fixed physical size). */
   get scaled(): boolean {
-    return this._ratio !== 1;
+    return this.held || this._ratio !== 1;
   }
 
   get maxLogical(): number {
@@ -72,6 +74,7 @@ export class ScrollMapper {
     this.viewportSize = Math.max(0, viewportSize);
     const cap = Math.max(maxPhysicalSize, this.viewportSize * 2);
     this._physicalSize = fixedPhysicalSize ?? Math.min(this.logicalSize, cap);
+    this.held = fixedPhysicalSize !== null;
     const maxP = this.maxPhysical;
     this._ratio = maxP > 0 && this.logicalSize !== this._physicalSize ? this.maxLogical / maxP : 1;
     // The logical position is kept; callers sync the physical one afterwards (setLogical).
@@ -84,7 +87,8 @@ export class ScrollMapper {
    * @returns the new logical position
    */
   onScroll(p: number, mode: ScrollInputMode = 'auto'): number {
-    const d = p - this.physical;
+    const from = this.physical;
+    const d = p - from;
     this.physical = p;
     if (!this.scaled) {
       this.logical = clamp(p, 0, this.maxLogical);
@@ -98,7 +102,15 @@ export class ScrollMapper {
       this.logical = 0;
     } else if (p >= maxP - 0.5) {
       this.logical = this.maxLogical;
-    } else if (mode === 'absolute' || (mode === 'auto' && Math.abs(d) > this.viewportSize)) {
+    } else if (mode === 'absolute') {
+      // Continue from the current position instead of `p * ratio`: newly measured rows change
+      // the ratio during the drag, and in a short list the content would jump by a lot. Without
+      // such changes both give the same result.
+      this.logical =
+        d > 0
+          ? this.logical + (d * (this.maxLogical - this.logical)) / (maxP - from)
+          : (this.logical * p) / from;
+    } else if (mode === 'auto' && Math.abs(d) > this.viewportSize) {
       this.logical = p * this._ratio;
     } else {
       this.logical = clamp(this.logical + d, 0, this.maxLogical);

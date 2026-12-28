@@ -9,7 +9,7 @@ const URL = process.env.E2E_URL ?? 'http://localhost:4321/';
 const CHANNEL = process.env.E2E_BROWSER ?? 'chrome';
 const ROWS = process.env.ROWS ?? '1000000';
 
-const browser = await chromium.launch({ channel: CHANNEL, headless: !process.env.HEADED });
+const browser = await chromium.launch({ channel: CHANNEL, headless: !process.env.HEADED, ignoreDefaultArgs: ['--hide-scrollbars'] });
 const page = await browser.newPage({ viewport: { width: 926, height: 820 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));

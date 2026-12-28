@@ -482,6 +482,9 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
     this.target = null;
     this.withAnchor(() => this.heights.invalidate(0), false);
     this.scrollToIndex(0, 'instant');
+    // Rows that stay rendered (e.g. a filter that keeps the first rows) change neither the DOM
+    // nor their size, so nothing else would measure them again.
+    this.measurer.requestMeasure();
   }
 
   /** Rendered items in index order, with their DOM nodes (for search highlighting). */
@@ -608,7 +611,10 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
           const leading = Math.max(0, result.leading - topSpacer);
           const trailing = Math.max(0, result.trailing - bottomSpacer);
           this.leadingHeight = ignoreNoise(this.leadingHeight, leading, result.tolerance);
-          this.trailingHeight = ignoreNoise(this.trailingHeight, trailing, result.tolerance);
+          // The wrapper is cut off during a scrollbar drag (see `limitWrapperHeight`).
+          if (this.frozenPhysicalSize === null) {
+            this.trailingHeight = ignoreNoise(this.trailingHeight, trailing, result.tolerance);
+          }
         }
         if (!this.estimateAdapted && this.heights.measured > 0) {
           // First measurement: replace the configured guess with reality right away.
@@ -862,6 +868,7 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
     const shift = host ? Math.min(0, rowsTop) : rowsTop;
     // Keeps the viewport's own state in sync; it applies the transform together with the rows.
     vp.setRenderedContentOffset(shift);
+    this.limitWrapperHeight(!!host);
     if (!this.isRenderPending()) {
       this.writeOffset(shift);
       if (host) {
@@ -871,6 +878,24 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
       } else if (this.spacers.hasTopInDom) {
         this.removeSpacers();
       }
+    }
+  }
+
+  /**
+   * While the scroll height is held fixed (scrollbar drag), rendered rows close to the end can
+   * reach beyond it and would make the scroll area taller after all. The wrapper clips its
+   * content (`contain: content` from the CDK), so limiting its height prevents that. Only rows
+   * below the visible area are cut off.
+   */
+  private limitWrapperHeight(hasPlaceholders: boolean): void {
+    const wrapper = this.wrapper;
+    if (!wrapper) {
+      return;
+    }
+    const limit =
+      hasPlaceholders && this.frozenPhysicalSize !== null ? `${this.frozenPhysicalSize}px` : '';
+    if (wrapper.style.maxHeight !== limit) {
+      wrapper.style.maxHeight = limit;
     }
   }
 
