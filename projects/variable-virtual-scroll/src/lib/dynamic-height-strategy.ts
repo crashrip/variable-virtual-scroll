@@ -105,6 +105,10 @@ interface ScrollTarget {
 
 /** Time without scroll input before idle work runs (ms). */
 const IDLE_MS = 150;
+/** Dropped heights count at most like this many measured rows (see `priorHeights`). */
+const MAX_PRIOR_ROWS = 20;
+/** Weight (as a number of rows) of the moving average when estimating during a scrollbar drag (see `dragEstimate`). */
+const RECENT_ROWS = 10;
 /** At most this many re-aims at a `scrollToIndex` target. */
 const MAX_TARGET_PASSES = 8;
 /** The estimate is replaced by the measured average once they differ by more than this share. */
@@ -219,6 +223,14 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
   private firstRowCompensation = 0;
   /** Whether the configured estimate was replaced by the first measured average. */
   private estimateAdapted = false;
+  /**
+   * Average height of rows whose heights were dropped (new order, filter), and for how many rows
+   * it counts. The few rows rendered next say little about the others if heights differ a lot;
+   * the old average keeps the estimate sensible until enough new rows are measured.
+   */
+  private priorHeights: { average: number; rows: number } | null = null;
+  /** Moving average of the rows measured for the first time during the current scrollbar drag. */
+  private recentHeight: number | null = null;
 
   // --- Scrolling
   private target: ScrollTarget | null = null;
@@ -329,6 +341,9 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
     // Appended data (e.g. loaded on demand) keeps the visible rows in place: staying at the end
     // would jump to the new end and request the next page right away.
     const grows = n > this.heights.length;
+    if (n === 0) {
+      this.rememberAverage();
+    }
     this.withAnchor(() => {
       if (n !== this.heights.length) {
         this.heights.resize(n);
@@ -413,9 +428,11 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
    */
   invalidateHeights(from = 0): void {
     if (!this.viewport) {
+      this.rememberAverage(from);
       this.heights.invalidate(from);
       return;
     }
+    this.rememberAverage(from);
     this.withAnchor(() => this.heights.invalidate(from));
     this.measureRenderedRows();
   }
@@ -480,6 +497,7 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
       return;
     }
     this.target = null;
+    this.rememberAverage();
     this.withAnchor(() => this.heights.invalidate(0), false);
     this.scrollToIndex(0, 'instant');
     // Rows that stay rendered (e.g. a filter that keeps the first rows) change neither the DOM
@@ -602,6 +620,10 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
             compensation = borderEffect;
             continue;
           }
+          if (this.input.isDragging && this.heights.getMeasured(item.index) === undefined) {
+            this.recentHeight ??= this.averageHeight() ?? item.height;
+            this.recentHeight += (item.height - this.recentHeight) / RECENT_ROWS;
+          }
           this.heights.set(item.index, item.height);
         }
         this.firstRowCompensation = compensation;
@@ -620,6 +642,10 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
           // First measurement: replace the configured guess with reality right away.
           this.heights.estimate = this.heights.measuredAverage!;
           this.estimateAdapted = true;
+        } else if (this.input.isDragging) {
+          // Learn during the drag: otherwise the whole estimation error of the rows below is
+          // left for the last pixels of the scrollbar, and the content races there.
+          this.heights.estimate = this.dragEstimate();
         }
       });
       if (this.config.ariaRowIndex) {
@@ -991,6 +1017,7 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
    * is; only the scrollbar moves to the matching position.
    */
   private onScrollbarReleased(): void {
+    this.recentHeight = null;
     if (this.frozenPhysicalSize !== null && this.viewport && !this.isHidden()) {
       this.frozenPhysicalSize = null;
       this.syncScrollPosition();
@@ -1045,9 +1072,37 @@ export class DynamicHeightVirtualScrollStrategy implements VirtualScrollStrategy
     this.correctDrift();
   }
 
+  /** Average of the measured rows and of the rows whose heights were dropped before. */
+  private averageHeight(): number | null {
+    const measured = this.heights.measuredAverage;
+    const prior = this.priorHeights;
+    if (measured === null || !prior) {
+      return measured;
+    }
+    const n = this.heights.measured;
+    return (measured * n + prior.average * prior.rows) / (n + prior.rows);
+  }
+
+  /**
+   * Estimate during a scrollbar drag: from the rows measured last. Tall rows often follow each
+   * other, and then the average of all rows stays too low until the end.
+   */
+  private dragEstimate(): number {
+    return this.recentHeight ?? this.averageHeight() ?? this.heights.estimate;
+  }
+
+  /** Before all heights are dropped: keeps their average for the estimate. */
+  private rememberAverage(from = 0): void {
+    const average = this.averageHeight();
+    if (from <= 0 && average !== null) {
+      const rows = this.heights.measured + (this.priorHeights?.rows ?? 0);
+      this.priorHeights = { average, rows: Math.min(rows, MAX_PRIOR_ROWS) };
+    }
+  }
+
   /** Replaces the estimate with the measured average once they differ noticeably. */
   private adaptEstimate(): void {
-    const avg = this.heights.measuredAverage;
+    const avg = this.averageHeight();
     if (avg !== null && Math.abs(avg - this.heights.estimate) > this.heights.estimate * ESTIMATE_TOLERANCE) {
       this.withAnchor(() => (this.heights.estimate = avg));
     }

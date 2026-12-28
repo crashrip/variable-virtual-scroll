@@ -4,6 +4,16 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+### Fixed
+
+- Rows of very different heights (one line up to several screens): when dragging the scrollbar, the
+  content raced towards the end of the list, most of all when many tall rows follow each other. The
+  height of the rows not rendered yet is now estimated anew during the drag.
+- After `expectReorder()` and `invalidateHeights()`, the estimate came only from the few rows rendered
+  next. The previous average now counts as well until enough rows are measured.
+
 ## [0.2.3] - 2026-12-28
 
 ### Fixed
