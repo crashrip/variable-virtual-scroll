@@ -4,6 +4,20 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+### Changed
+
+- The sort arrow is in front of the title, which moves to the right while the arrow shows (sorted,
+  hovered or focused). Sortable header cells keep the app's own padding; `--dh-sort-space` is gone.
+
+### Fixed
+
+- The pointer cursor over the title of a sortable column was missing if the app sets a `cursor` on the
+  header cell or on an element inside it.
+- In columns narrower than their title, the sort arrow was drawn over the text. The title is now cut
+  off with an ellipsis.
+
 ## [0.3.0] - 2026-12-29
 
 ### Changed

@@ -468,50 +468,138 @@ async function gripAndSort(page) {
   const beside = await hover(-30);
   check('next to the title: drag cursor, no arrow', beside.cursor === 'move' && beside.arrow === 0, JSON.stringify(beside));
 
-  // Titles that barely fit, or are block elements: the arrow stays level with the title.
-  for (const [title, html] of [['text', 'Startdatum'], ['block', '<div>Startdatum</div>']]) {
-    for (const width of [300, 120, 80]) {
-      const arrow = await page.evaluate(
-        async ({ html, width }) => {
-          const th = document.querySelector('thead th[data-dh-column="name"]');
-          const table = th.closest('table');
-          const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          const indicator = th.querySelector('.dh-sort-indicator');
-          const old = [];
-          for (let n = indicator.previousSibling; n && !n.classList?.contains('dh-drag-grip'); n = n.previousSibling) old.unshift(n);
-          const box = document.createElement('template');
-          box.innerHTML = html;
-          const added = [...box.content.childNodes];
-          for (const n of old) n.remove();
-          indicator.before(...added);
-          const style = document.createElement('style');
-          style.textContent = 'thead th { font-size: 18px; text-align: center !important; }';
-          document.head.append(style);
-          const columns = window.ng.getDirectives(table).find((d) => d.resizeColumn);
-          const before = columns.widths();
-          columns.resizeColumn('name', width);
-          window.ng.applyChanges(th.closest('demo-table') ? window.ng.getComponent(th.closest('demo-table')) : columns);
-          await frame();
-          const range = document.createRange();
-          range.selectNodeContents(added[0]);
-          const t = range.getBoundingClientRect();
-          const i = indicator.getBoundingClientRect();
-          const c = th.getBoundingClientRect();
-          const result = { off: (i.top + i.bottom - t.top - t.bottom) / 2, inside: i.right <= c.right + 0.5, gap: i.left - t.right, width: c.width, grip: getComputedStyle(th.querySelector('.dh-drag-grip')).visibility === 'visible' };
-          for (const n of added) n.remove();
-          indicator.before(...old);
-          style.remove();
-          columns.widths.set(before);
-          await frame();
-          return result;
-        },
-        { html, width },
-      );
-      check(
-        `sort arrow level with the title (${title}, ${width}px)`,
-        Math.abs(arrow.off) < 4 && arrow.inside && arrow.grip === (width === 300) && Math.abs(arrow.width - width) < 1,
-        JSON.stringify(arrow),
-      );
+  // The app's own cursors do not hide that a click sorts; a button in the cell keeps its own.
+  for (const [tag, expected] of [['span', 'pointer'], ['button', 'help']]) {
+    const point = await page.evaluate(async (tag) => {
+      const th = document.querySelector('thead th[data-dh-column="name"]');
+      const text = [...th.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+      const box = document.createElement(tag);
+      box.id = 'own-cursor';
+      box.style.cursor = 'help';
+      box.textContent = 'Name';
+      text.replaceWith(box);
+      window.restoreTitle = () => box.replaceWith(text);
+      const style = document.createElement('style');
+      style.id = 'own-cursor-style';
+      style.textContent = 'body app-root table.grid.grid.grid thead th { cursor: help; }';
+      document.head.append(style);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const r = box.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, tag);
+    await page.mouse.move(point.x - 2, point.y);
+    await page.mouse.move(point.x, point.y);
+    await settle(page, 200);
+    const cursor = await page.evaluate(({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      return `${el.id}: ${getComputedStyle(el).cursor}`;
+    }, point);
+    check(`cursor over a title in a <${tag}> with its own cursor`, cursor === `own-cursor: ${expected}`, cursor);
+    await page.mouse.move(700, 600);
+    await page.evaluate(() => {
+      window.restoreTitle();
+      document.getElementById('own-cursor-style').remove();
+    });
+  }
+
+  // Once across the cell: one change to sorting and one back, although the title moves.
+  for (const align of ['left', 'center', 'right']) {
+    const style = await page.addStyleTag({ content: `thead th { text-align: ${align} !important; }` });
+    const box = await headerBox(page, 'name');
+    for (const direction of [1, -1]) {
+      const states = [];
+      for (let i = 0; i <= box.width - 20; i += 2) {
+        await page.mouse.move(direction > 0 ? box.x + 10 + i : box.x + box.width - 10 - i, box.y + box.height / 2);
+        states.push(await page.evaluate(() => document.querySelector('th.dh-sort-hover') !== null));
+      }
+      const changes = states.filter((s, i) => i > 0 && s !== states[i - 1]).length;
+      check(`hovering across the title does not flicker (${align}, ${direction > 0 ? '→' : '←'})`, changes <= 2, `${changes} changes`);
+    }
+    await page.mouse.move(700, 600);
+    await style.evaluate((el) => el.remove());
+  }
+
+  // Titles of different shape and width: the arrow is in front of them, level with the first line,
+  // inside the cell, and showing it changes neither the height of the header nor the wrapping.
+  const titles = {
+    text: 'Startdatum',
+    block: '<div>Startdatum</div>',
+    flex: '<div style="display:flex"><span>Startdatum</span></div>',
+    words: 'Geplantes Startdatum',
+  };
+  for (const align of ['left', 'center', 'right']) {
+    for (const [title, html] of Object.entries(titles)) {
+      for (const width of [300, 125, 80]) {
+        const r = await page.evaluate(
+          async ({ html, width, align }) => {
+            const th = document.querySelector('thead th[data-dh-column="name"]');
+            const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const columns = window.ng.getDirectives(th.closest('table')).find((d) => d.resizeColumn);
+            const text = [...th.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+            const box = document.createElement('span');
+            box.style.display = 'contents';
+            box.innerHTML = html;
+            text.replaceWith(box);
+            const style = document.createElement('style');
+            style.textContent = `thead th { font-size: 18px; text-align: ${align} !important; }
+              .dh-sort-animate, .dh-sort-animate * { transition: none !important; }`;
+            document.head.append(style);
+            const before = columns.widths();
+            columns.sort.set(null);
+            columns.resizeColumn('name', width);
+            await frame();
+            await frame();
+            const read = () => {
+              const indicator = th.querySelector('.dh-sort-indicator');
+              const walker = document.createTreeWalker(box, 4);
+              const range = document.createRange();
+              range.selectNodeContents(walker.nextNode());
+              const t = range.getClientRects()[0];
+              const i = indicator.getBoundingClientRect();
+              const c = th.getBoundingClientRect();
+              const s = getComputedStyle(th);
+              return {
+                height: c.height,
+                width: c.width,
+                gap: t.left - i.right,
+                off: (i.top + i.bottom - t.top - t.bottom) / 2,
+                inside: i.left >= c.left + parseFloat(s.paddingLeft) - 1,
+                left: t.left,
+                full: t.right <= c.right - parseFloat(s.paddingRight) + 1,
+                cut: s.textOverflow !== 'clip' && s.overflowX === 'hidden',
+                opacity: +getComputedStyle(indicator, '::after').opacity,
+              };
+            };
+            const idle = read();
+            // Like hovering, without depending on the position of the pointer.
+            columns.sort.set({ key: 'name', direction: 'asc' });
+            await frame();
+            await frame();
+            const shown = read();
+            columns.sort.set(null);
+            box.replaceWith(text);
+            style.remove();
+            columns.widths.set(before);
+            await frame();
+            await frame();
+            return { idle, shown };
+          },
+          { html, width, align },
+        );
+        const { idle, shown } = r;
+        check(
+          `sort arrow in front of the title (${title}, ${align}, ${width}px)`,
+          Math.abs(shown.gap - 4) < 1.5 &&
+            Math.abs(shown.off) < 1.5 &&
+            shown.inside &&
+            (shown.full || shown.cut) &&
+            idle.opacity === 0 &&
+            shown.opacity === 1 &&
+            idle.height === shown.height &&
+            Math.abs(shown.width - width) < 1,
+          JSON.stringify(r),
+        );
+      }
     }
   }
 

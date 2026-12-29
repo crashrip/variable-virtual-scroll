@@ -199,7 +199,7 @@ readonly rows = computed(() => sortRows(this.allRows(), this.sort()));
 
 - Sortierbar ist eine Spalte mit `sortable: true` in ihrer `ColumnDef`. Das Attribut `sortable` am `<table>` macht alle Spalten sortierbar, die nicht `sortable: false` haben.
 - Es wird immer nach höchstens **einer Spalte** sortiert, mit drei Zuständen: aufsteigend → absteigend → unsortiert.
-- Die Kopfzelle bekommt `aria-sort` (`ascending`/`descending`/`none`) und einen Indikator `.dh-sort-indicator` hinter dem Titel.
+- Die Kopfzelle bekommt `aria-sort` (`ascending`/`descending`/`none`) und einen Indikator `.dh-sort-indicator` vor dem Titel.
 - Wechselt die Sortierung, verwirft die Strategy beim nächsten Datenstand von `cdkVirtualFor` die gemessenen Höhen und scrollt nach oben. Das gilt auch, wenn die App `sort` von außen setzt. Für eigene Umsortierungen (Filter, „Umkehren“-Button) ruft die App vorher `expectReorder()` am Viewport auf.
 - Mit `storageKey` wird die Sortierung zusammen mit Reihenfolge und Breiten gespeichert. `reset()` hebt sie auf.
 
@@ -219,7 +219,7 @@ API (`exportAs: 'columns'` oder `viewChild(ColumnsDirective)`): `reset()` (zurü
 
 **Eigener Speicher:** Den Token `COLUMN_STORAGE` mit `{ load, save, remove }` überschreiben, z. B. `{ provide: COLUMN_STORAGE, useValue: webStorage(() => sessionStorage) }`. `load` ist synchron, weil das Layout vor dem ersten Rendern feststehen muss. Für einen Server das Layout vor dem Rendern der Tabelle laden und mit `[(order)]`, `[(widths)]` und `[(sort)]` binden statt `persistKey`; `save` darf asynchron senden.
 
-**Styling:** Die Breite der Greiffläche pro Seite der Grenze lässt sich über `--dh-resize-grip` einstellen (Default `6px`). Die Cursor lassen sich über `--dh-drag-cursor` (Default `move`) und `--dh-dragging-cursor` (Default `grabbing`) ändern. Das Griff-Symbol hat die Klasse `.dh-drag-grip` (ausblenden mit `display: none`). Die Klassen `.dh-resize-handle`, `.dh-resize-handle-start`, `.dh-col-ghost`, `.dh-drop-indicator` und `.dh-col-source` stehen in `dynamic-height.css`. Die Akzentfarbe lässt sich über `--dh-accent` ändern. Der Sortierpfeil sieht aus wie der von Angular Material. Ein eigenes Icon (nach oben zeigend, für absteigend wird es gedreht) kommt über `--dh-sort-icon: url(…)`. Sortierbare Kopfzellen haben die Klasse `.dh-col-sortable` und rechts `--dh-sort-space` (Default `24px`) Innenabstand als Platz für den Pfeil.
+**Styling:** Die Breite der Greiffläche pro Seite der Grenze lässt sich über `--dh-resize-grip` einstellen (Default `6px`). Die Cursor lassen sich über `--dh-drag-cursor` (Default `move`) und `--dh-dragging-cursor` (Default `grabbing`) ändern. Das Griff-Symbol hat die Klasse `.dh-drag-grip` (ausblenden mit `display: none`). Die Klassen `.dh-resize-handle`, `.dh-resize-handle-start`, `.dh-col-ghost`, `.dh-drop-indicator` und `.dh-col-source` stehen in `dynamic-height.css`. Die Akzentfarbe lässt sich über `--dh-accent` ändern. Der Sortierpfeil sieht aus wie der von Angular Material. Ein eigenes Icon (nach oben zeigend, für absteigend wird es gedreht) kommt über `--dh-sort-icon: url(…)`. Sortierbare Kopfzellen haben die Klasse `.dh-col-sortable`. Solange der Pfeil zu sehen ist, rückt der Titel nach rechts; passt er dann nicht mehr, endet er mit „…“.
 
 ### Grenzen
 

@@ -451,8 +451,10 @@ export class ColumnsDirective implements OnInit {
   private placeHeaderSymbols(): void {
     const behaviors = [...this.behaviors.values()];
     for (const b of behaviors) b.resetPlacement();
-    const placements = behaviors.map((b) => b.measurePlacement());
-    behaviors.forEach((b, i) => b.applyPlacement(placements[i]));
+    const titles = behaviors.map((b) => b.measureTitle());
+    behaviors.forEach((b, i) => b.showArrow(titles[i]));
+    const symbols = behaviors.map((b) => b.measureSymbols());
+    behaviors.forEach((b, i) => b.applySymbols(symbols[i]));
   }
 
   private applyLayout(): void {

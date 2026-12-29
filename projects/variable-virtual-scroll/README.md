@@ -209,7 +209,7 @@ readonly rows = computed(() => sortRows(this.allRows(), this.sort()));
 
 - A column is sortable with `sortable: true` in its `ColumnDef`. The `sortable` attribute on the `<table>` makes all columns sortable that do not have `sortable: false`.
 - At most **one column** is sorted at a time, with three states: ascending → descending → unsorted.
-- The header cell gets `aria-sort` (`ascending`/`descending`/`none`) and an indicator `.dh-sort-indicator` after the title.
+- The header cell gets `aria-sort` (`ascending`/`descending`/`none`) and an indicator `.dh-sort-indicator` in front of the title.
 - When the sort changes, the strategy drops the measured heights with the next data from `cdkVirtualFor` and scrolls to the top. This also applies when the app sets `sort` from outside. For other reorderings (filters, a "reverse" button) the app calls `expectReorder()` on the viewport first.
 - With `storageKey`, the sort is stored together with order and widths. `reset()` clears it.
 
@@ -229,7 +229,7 @@ API (`exportAs: 'columns'` or `viewChild(ColumnsDirective)`): `reset()` (back to
 
 **Custom storage:** override the `COLUMN_STORAGE` token with `{ load, save, remove }`, for example `{ provide: COLUMN_STORAGE, useValue: webStorage(() => sessionStorage) }`. `load` is synchronous, because the layout must be known before the first render. For a server, load the layout before the table renders and bind it with `[(order)]`, `[(widths)]` and `[(sort)]` instead of `persistKey`; `save` may send it asynchronously.
 
-**Styling:** the width of the grip area on each side of the border is set with `--dh-resize-grip` (default `6px`). The cursors can be changed with `--dh-drag-cursor` (default `move`) and `--dh-dragging-cursor` (default `grabbing`). The grip symbol has the class `.dh-drag-grip` (hide it with `display: none`). The classes `.dh-resize-handle`, `.dh-resize-handle-start`, `.dh-col-ghost`, `.dh-drop-indicator` and `.dh-col-source` are defined in `dynamic-height.css`. The accent color is `--dh-accent`. The sort arrow looks like Angular Material's. Set your own icon (pointing up, turned for descending) with `--dh-sort-icon: url(…)`. Sortable header cells have the class `.dh-col-sortable` and a right padding of `--dh-sort-space` (default `24px`) as room for the arrow.
+**Styling:** the width of the grip area on each side of the border is set with `--dh-resize-grip` (default `6px`). The cursors can be changed with `--dh-drag-cursor` (default `move`) and `--dh-dragging-cursor` (default `grabbing`). The grip symbol has the class `.dh-drag-grip` (hide it with `display: none`). The classes `.dh-resize-handle`, `.dh-resize-handle-start`, `.dh-col-ghost`, `.dh-drop-indicator` and `.dh-col-source` are defined in `dynamic-height.css`. The accent color is `--dh-accent`. The sort arrow looks like Angular Material's. Set your own icon (pointing up, turned for descending) with `--dh-sort-icon: url(…)`. Sortable header cells have the class `.dh-col-sortable`. While the arrow shows, the title moves to the right; if it no longer fits, it ends with an ellipsis.
 
 ### Limits
 

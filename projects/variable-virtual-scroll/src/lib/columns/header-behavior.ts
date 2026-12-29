@@ -17,15 +17,10 @@ const KEY_STEP_LARGE = 50;
 /** A press on these elements inside a header cell does not start a column drag. */
 const INTERACTIVE = 'input, button, select, textarea, a[href], label, [contenteditable]';
 
-/** Space between title, sort arrow and drag symbol (px); `margin-left` of `.dh-sort-indicator`. */
-const INDICATOR_GAP = 4;
-
-/** Where the sort arrow goes and whether the drag symbol shows, see `measurePlacement`. */
-interface HeaderPlacement {
-  /** After the title in the text, at a position in the cell (px), or at its right edge. */
-  arrow: 'inline' | 'end' | { left: number; top: number };
-  grip: boolean;
-}
+/** Space next to the title and around its hover area (px). */
+const TITLE_GAP = 4;
+/** Shift of the title for the sort arrow (px): `text-indent` of `.dh-sort-shown` in the CSS. */
+const ARROW_SPACE = 16;
 
 /**
  * Pointer and keyboard behavior of one header cell, created by `ColumnsDirective.attachHeader`:
@@ -35,7 +30,7 @@ interface HeaderPlacement {
  * - dragging the cell to another column position (with ghost and drop line, Escape cancels,
  *   Alt + arrow keys on the focused cell),
  * - sorting on click, Enter or Space (sortable columns only), with `aria-sort` and an
- *   indicator after the label.
+ *   arrow in front of the title, which moves aside for it.
  *
  * Plain DOM code: it runs outside change detection and only calls into `ColumnsDirective`.
  */
@@ -43,9 +38,13 @@ export class HeaderCellBehavior {
   private readonly handle: HTMLElement | null = null;
   /** Drag symbol at the right of the cell, hidden without room for it (reorderable columns only). */
   private readonly grip: Element | null = null;
-  /** Sort arrow after the label, created when the column becomes sortable. */
+  /** Sort arrow in front of the title, created when the column becomes sortable. */
   private indicator: HTMLElement | null = null;
   private sortable = false;
+  /** Reasons to show the arrow, see `updateShown`. */
+  private sorted = false;
+  private hovered = false;
+  private focused = false;
   /** Whether this behavior added the `tabindex` (removed again on destroy). */
   private addedTabIndex = false;
   /** Left edge: resizes the previous column (`previousKey`). */
@@ -113,7 +112,15 @@ export class HeaderCellBehavior {
     }
 
     this.listen(el, 'pointermove', (e) => this.updateSortHover(e as PointerEvent));
-    this.listen(el, 'pointerleave', () => el.classList.remove('dh-sort-hover'));
+    this.listen(el, 'pointerleave', () => this.setHovered(false));
+    this.listen(el, 'focus', () => {
+      this.focused = el.matches(':focus-visible');
+      this.updateShown();
+    });
+    this.listen(el, 'blur', () => {
+      this.focused = false;
+      this.updateShown();
+    });
     this.listen(el, 'click', (e) => this.sortByClick(e as MouseEvent));
     this.listen(el, 'keydown', (e) => this.sortByKey(e as KeyboardEvent));
   }
@@ -121,11 +128,14 @@ export class HeaderCellBehavior {
   /** Called by `ColumnsDirective` when sortability or the sort state changed. */
   updateSort(sortable: boolean, direction: SortDirection | null): void {
     this.sortable = sortable;
+    this.sorted = sortable && direction != null;
     this.el.classList.toggle('dh-col-sortable', sortable);
     if (!sortable) {
       this.el.removeAttribute('aria-sort');
       this.indicator?.remove();
       this.indicator = null;
+      this.hovered = false;
+      this.updateShown();
       return;
     }
     this.ensureFocusable();
@@ -136,67 +146,114 @@ export class HeaderCellBehavior {
       this.indicator.className = 'dh-sort-indicator';
       this.indicator.setAttribute('aria-hidden', 'true');
     }
-    if (!this.indicator.isConnected) {
-      // After the label, in front of the handles (those are positioned absolutely).
-      this.el.insertBefore(this.indicator, this.handle ?? this.startEdge);
-    }
+    this.insertIndicator();
     this.indicator.dataset['direction'] = direction ?? 'none';
   }
 
-  /** @internal Puts the arrow in its default place, right after the title (before measuring). */
-  resetPlacement(): void {
+  /**
+   * In front of the first text, inside the element that holds it: there it lines up with the
+   * title, however the app nests it.
+   */
+  private insertIndicator(): void {
     const indicator = this.indicator;
     if (!indicator) return;
-    indicator.classList.remove('dh-sort-indicator-end');
-    indicator.style.left = indicator.style.top = '';
+    const text = titleTexts(this.el)[0];
+    if (text) {
+      if (indicator.nextSibling !== text) text.parentNode!.insertBefore(indicator, text);
+    } else if (indicator.parentNode !== this.el) {
+      this.el.insertBefore(indicator, this.handle ?? this.startEdge);
+    }
   }
 
-  /**
-   * @internal Finds out where the arrow fits and whether there is room for the drag symbol. Only
-   * reads the layout; `applyPlacement` writes, so all header cells can be measured in one go.
-   */
-  measurePlacement(): HeaderPlacement {
+  /** The title moves aside while the arrow shows: sorted, hovered or focused by keyboard. */
+  private updateShown(): void {
+    this.el.classList.toggle('dh-sort-shown', this.sorted || this.hovered || this.focused);
+  }
+
+  private setHovered(hovered: boolean): void {
+    if (hovered === this.hovered) return;
+    this.hovered = hovered;
+    // Only hovering animates; while resizing, the title must follow the column at once.
+    this.el.classList.add('dh-sort-animate');
+    this.el.classList.toggle('dh-sort-hover', hovered);
+    this.updateShown();
+  }
+
+  // Placing arrow and drag symbol. `ColumnsDirective` runs each step for all header cells before
+  // the next one, so that layout reads and writes do not alternate per cell.
+
+  /** @internal Step 1, writes: the title alone. */
+  resetPlacement(): void {
+    this.el.classList.remove(...PLACEMENT_CLASSES, 'dh-sort-shown', 'dh-sort-animate');
+    this.insertIndicator();
+    if (this.indicator) this.indicator.style.margin = '';
+  }
+
+  /** @internal Step 2, reads: how the title fits. Returns the classes for it. */
+  measureTitle(): string[] {
+    const rects = this.indicator ? textRects(this.el) : [];
+    if (!rects.length) return [];
+    const { left, right, fontSize } = this.contentBox();
+    const classes: string[] = [];
+    // One line stays one line when it moves aside. Several lines could wrap differently and
+    // change the height of the header on hover: their first line is always indented.
+    const oneLine = rects.every((r) => r.top < rects[0].bottom - 1);
+    classes.push(oneLine ? 'dh-col-one-line' : 'dh-sort-reserved');
+    const available = right - left - ARROW_SPACE;
+    const width = oneLine
+      ? Math.max(...rects.map((r) => r.right)) - Math.min(...rects.map((r) => r.left))
+      : Math.max(...rects.map((r) => r.width));
+    // Half a pixel of tolerance for rounded text widths.
+    if (width > available + 0.5) {
+      classes.push('dh-col-title-cut');
+      if (available < 2.5 * fontSize) classes.push('dh-col-title-tiny');
+    }
+    return classes;
+  }
+
+  /** @internal Step 3, writes: the title next to its arrow. */
+  showArrow(classes: string[]): void {
+    this.el.classList.add(...classes);
+    if (this.indicator) this.el.classList.add('dh-sort-shown');
+  }
+
+  /** @internal Step 4, reads: where the arrow must move to, and whether the drag symbol fits. */
+  measureSymbols(): { x: number; y: number; grip: boolean } {
     const rects = textRects(this.el);
-    if (!rects.length) return { arrow: 'inline', grip: true };
-    const cell = this.el.getBoundingClientRect();
-    const last = rects.reduce((a, b) => (b.bottom > a.bottom ? b : a));
-    let occupied = Math.max(...rects.map((r) => r.right));
-    let arrow: HeaderPlacement['arrow'] = 'inline';
-    const own = this.indicator?.getBoundingClientRect();
-    if (own?.height) {
-      if ((own.top + own.bottom) / 2 < last.bottom && own.right <= cell.right) {
-        occupied = Math.max(occupied, own.right);
-      } else {
-        // Below the title (a block element, or it fills the line) or outside the cell.
-        const lineRight = Math.max(...rects.filter((r) => r.bottom > last.top).map((r) => r.right));
-        const left = lineRight + INDICATOR_GAP;
-        if (left + own.width <= cell.right) {
-          arrow = {
-            // The indicator has a margin of INDICATOR_GAP on its left.
-            left: lineRight - cell.left - this.el.clientLeft,
-            top: (last.top + last.bottom - own.height) / 2 - cell.top - this.el.clientTop,
-          };
-          occupied = Math.max(occupied, left + own.width);
-        } else {
-          arrow = 'end';
-          occupied = cell.right;
-        }
-      }
+    if (!rects.length) return { x: 0, y: 0, grip: true };
+    let x = 0;
+    let y = 0;
+    const arrow = this.indicator?.getBoundingClientRect();
+    if (arrow?.height) {
+      // Mostly 0; not e.g. for a title in a flex container.
+      x = rects[0].left - ARROW_SPACE - arrow.left;
+      y = (rects[0].top + rects[0].bottom - arrow.top - arrow.bottom) / 2;
     }
+    let right = Math.max(...rects.map((r) => r.right));
+    if (this.el.classList.contains('dh-col-title-cut')) right = Math.min(right, this.contentBox().right);
     const grip = this.grip?.getBoundingClientRect();
-    return { arrow, grip: !grip || grip.left >= occupied + INDICATOR_GAP };
+    return { x, y, grip: !grip || grip.left >= right + TITLE_GAP };
   }
 
-  /** @internal See `measurePlacement`. */
-  applyPlacement({ arrow, grip }: HeaderPlacement): void {
+  /** @internal Step 5, writes. */
+  applySymbols({ x, y, grip }: { x: number; y: number; grip: boolean }): void {
     this.grip?.classList.toggle('dh-drag-grip-hidden', !grip);
-    if (!this.indicator || arrow === 'inline') return;
-    if (arrow === 'end') {
-      this.indicator.classList.add('dh-sort-indicator-end');
-    } else {
-      this.indicator.style.left = `${arrow.left}px`;
-      this.indicator.style.top = `${arrow.top}px`;
+    if (this.indicator && (Math.abs(x) > 1 || Math.abs(y) > 1)) {
+      this.indicator.style.margin = `${y}px 0 0 ${x - ARROW_SPACE}px`;
     }
+    this.updateShown();
+  }
+
+  /** Horizontal content box of the cell in the viewport. */
+  private contentBox(): { left: number; right: number; fontSize: number } {
+    const cell = this.el.getBoundingClientRect();
+    const style = getComputedStyle(this.el);
+    const px = (value: string) => parseFloat(value) || 0;
+    return {
+      left: cell.left + px(style.borderLeftWidth) + px(style.paddingLeft),
+      right: cell.right - px(style.borderRightWidth) - px(style.paddingRight),
+      fontSize: px(style.fontSize) || 16,
+    };
   }
 
   /** @internal Whether this column has a resize handle. */
@@ -243,6 +300,7 @@ export class HeaderCellBehavior {
     this.grip?.remove();
     this.indicator?.remove();
     this.el.classList.remove('dh-col-header', 'dh-col-reorderable', 'dh-col-sortable', 'dh-sort-hover');
+    this.el.classList.remove(...PLACEMENT_CLASSES, 'dh-sort-shown', 'dh-sort-animate');
     this.el.removeAttribute('aria-sort');
     this.el.removeAttribute('aria-description');
     this.el.removeAttribute('aria-keyshortcuts');
@@ -267,18 +325,22 @@ export class HeaderCellBehavior {
    * which CSS `:hover` cannot match.
    */
   private updateSortHover(e: PointerEvent): void {
-    const onHandle = (e.target as Element | null)?.closest('.dh-resize-handle, .dh-resize-handle-start');
-    const hover =
-      this.sortable &&
-      !onHandle &&
-      [...textRects(this.el), ...(this.indicator ? [this.indicator.getBoundingClientRect()] : [])].some(
+    // A click on these does not sort (see `sortByClick`).
+    const target = e.target as Element | null;
+    const other = target?.closest('.dh-resize-handle, .dh-resize-handle-start') || target?.closest(INTERACTIVE);
+    // The arrow only counts while it shows: the title moves when it appears, and the pointer would
+    // be outside again (flicker).
+    const arrow = this.el.classList.contains('dh-sort-shown') ? this.indicator : null;
+    const hit = () =>
+      [...textRects(this.el), ...(arrow ? [arrow.getBoundingClientRect()] : [])].some(
         (r) =>
-          e.clientX >= r.left - INDICATOR_GAP &&
-          e.clientX <= r.right + INDICATOR_GAP &&
-          e.clientY >= r.top - INDICATOR_GAP &&
-          e.clientY <= r.bottom + INDICATOR_GAP,
+          e.clientX >= r.left - TITLE_GAP &&
+          e.clientX <= r.right + TITLE_GAP &&
+          e.clientY >= r.top - TITLE_GAP &&
+          e.clientY <= r.bottom + TITLE_GAP,
       );
-    this.el.classList.toggle('dh-sort-hover', hover);
+    // Without dragging, the whole cell is there for sorting.
+    this.setHovered(this.sortable && !other && (!this.grip || hit()));
   }
 
   private sortByKey(e: KeyboardEvent): void {
@@ -553,19 +615,27 @@ function arrowDirection(e: KeyboardEvent): number {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-/** Boxes of the visible text in `el`, one per line and text node. */
-function textRects(el: HTMLElement): DOMRect[] {
-  const doc = el.ownerDocument;
-  const range = doc.createRange();
-  if (!range.getClientRects) return []; // jsdom
-  const rects: DOMRect[] = [];
-  const walker = doc.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+/** Classes that `measureTitle` can return. */
+const PLACEMENT_CLASSES = ['dh-col-one-line', 'dh-sort-reserved', 'dh-col-title-cut', 'dh-col-title-tiny'];
+
+/** The text nodes of the title that are not blank. */
+function titleTexts(el: HTMLElement): Node[] {
+  const texts: Node[] = [];
+  const walker = el.ownerDocument.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
   while (walker.nextNode()) {
-    if (!walker.currentNode.textContent?.trim()) continue;
-    range.selectNodeContents(walker.currentNode);
-    rects.push(...Array.from(range.getClientRects()).filter((r) => r.width > 0));
+    if (walker.currentNode.textContent?.trim()) texts.push(walker.currentNode);
   }
-  return rects;
+  return texts;
+}
+
+/** Boxes of the title's text, one per line and text node (full width, also where an ellipsis hides a part). */
+function textRects(el: HTMLElement): DOMRect[] {
+  const range = el.ownerDocument.createRange();
+  if (!range.getClientRects) return []; // jsdom
+  return titleTexts(el).flatMap((text) => {
+    range.selectNodeContents(text);
+    return Array.from(range.getClientRects()).filter((r) => r.width > 0);
+  });
 }
 
 /** Six dots (2 × 3): the usual "drag me" symbol. Colored with `currentColor`. */
