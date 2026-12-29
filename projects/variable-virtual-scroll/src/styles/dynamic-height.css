@@ -29,17 +29,21 @@
   touch-action: pan-y;
 }
 /*
- * Drag symbol at the right of the header cell (it floats right on the first line, so the
- * cell's own padding stays untouched); hide it with .dh-drag-grip { display: none }.
+ * Drag symbol at the right of the header cell. It takes no space from the title and only shows
+ * where there is room next to it; hide it always with .dh-drag-grip { display: none }.
  */
 .dh-drag-grip {
-  display: inline-block;
-  float: right;
-  flex: none;
-  margin: 0.15em 0 0 6px;
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
   fill: currentColor;
   opacity: 0.35;
   transition: opacity 0.1s;
+  pointer-events: none;
+}
+.dh-drag-grip-hidden {
+  visibility: hidden;
 }
 .dh-col-reorderable:hover .dh-drag-grip,
 .dh-col-reorderable:focus-visible .dh-drag-grip {
@@ -50,10 +54,15 @@
   outline-offset: -2px;
 }
 /*
- * Sort indicator after the label of sortable columns (aria-sort on the cell). The symbols come
- * from CSS, so they do not end up in the cell's text; change them with --dh-sort-asc,
- * --dh-sort-desc and --dh-sort-none.
+ * Sort arrow after the title of sortable columns (aria-sort on the cell), like Angular
+ * Material's: up = ascending, turned = descending, faint on hover = not sorted. Another icon:
+ * --dh-sort-icon: url(…), pointing up; its shape is filled with the text color.
  */
+/* Two classes: must win over the app's own `th { padding }`. */
+.dh-col-header.dh-col-sortable {
+  /* Room for the arrow, also next to a title that fills the cell. */
+  padding-right: var(--dh-sort-space, 24px);
+}
 .dh-col-sortable {
   cursor: pointer;
 }
@@ -62,29 +71,64 @@
   /* Horizontal touch moves drag the column (vertical ones still scroll the page). */
   touch-action: pan-y;
 }
+/* Over the title or the arrow (next to them the cell shows the drag cursor). */
+.dh-col-sortable.dh-sort-hover {
+  cursor: pointer;
+}
+/*
+ * Absolute without left/top: it stays where it would be in the text, right after the title, but
+ * takes no space there, so it never wraps onto a line of its own.
+ */
 .dh-sort-indicator {
-  display: inline-block;
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  width: 12px;
+  height: 1.4em;
+  height: 1lh;
   margin-left: 4px;
-  font-size: 0.8em;
-  line-height: 1;
-  vertical-align: 0.05em;
+  pointer-events: none;
+}
+/* No room after the title: at the right edge of the cell. */
+.dh-sort-indicator.dh-sort-indicator-end {
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
 }
 .dh-sort-indicator::after {
-  content: var(--dh-sort-none, '\2195');
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  --dh-sort-default: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M440-240v-368L296-464l-56-56 240-240 240 240-56 56-144-144v368h-80Z'/%3E%3C/svg%3E");
+  -webkit-mask: var(--dh-sort-icon, var(--dh-sort-default)) center / 18px no-repeat;
+  mask: var(--dh-sort-icon, var(--dh-sort-default)) center / 18px no-repeat;
   opacity: 0;
-  transition: opacity 0.1s;
+  transition:
+    opacity 0.225s,
+    transform 0.225s;
 }
-.dh-col-sortable:hover .dh-sort-indicator::after,
+.dh-col-sortable.dh-sort-hover .dh-sort-indicator::after,
+.dh-col-sortable:not(.dh-col-reorderable):hover .dh-sort-indicator::after,
 .dh-col-sortable:focus-visible .dh-sort-indicator::after {
-  opacity: 0.4;
+  opacity: 0.54;
 }
-.dh-sort-indicator[data-direction='asc']::after {
-  content: var(--dh-sort-asc, '\25B2');
+.dh-col-sortable .dh-sort-indicator[data-direction='asc']::after,
+.dh-col-sortable .dh-sort-indicator[data-direction='desc']::after {
   opacity: 1;
 }
 .dh-sort-indicator[data-direction='desc']::after {
-  content: var(--dh-sort-desc, '\25BC');
-  opacity: 1;
+  transform: rotate(180deg);
+}
+@media (forced-colors: active) {
+  .dh-sort-indicator::after {
+    background: CanvasText;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dh-sort-indicator::after {
+    transition: none;
+  }
 }
 .dh-col-sortable:focus-visible {
   outline: 2px solid var(--dh-accent, #2563eb);
@@ -158,7 +202,6 @@
 .dh-col-ghost {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   position: fixed;
   top: 0;
   left: 0;
@@ -182,13 +225,17 @@
   background: var(--dh-accent, #2563eb);
 }
 .dh-col-ghost-label {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .dh-col-ghost .dh-drag-grip {
-  float: none;
-  margin: 0 0 0 6px;
+  position: static;
+  flex: none;
+  margin-left: 6px;
+  transform: none;
+  visibility: visible;
   opacity: 0.8;
 }
 

@@ -4,6 +4,22 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+### Changed
+
+- The sort arrow looks like Angular Material's. `--dh-sort-icon` (an image, pointing up) replaces
+  `--dh-sort-asc`, `--dh-sort-desc` and `--dh-sort-none`, which no longer have an effect.
+- The drag symbol only shows if there is room for it next to the title and the sort arrow.
+- Over the title or the arrow of a sortable column, the cursor is a pointer and the arrow appears;
+  elsewhere in the header cell the cursor shows that the column can be dragged.
+- Sortable header cells have a right padding of `--dh-sort-space` (default `24px`) for the arrow.
+
+### Fixed
+
+- In narrow columns the drag symbol pushed the column title down, and the sort arrow wrapped onto a
+  line of its own. Neither takes space in the title's line any more.
+
 ## [0.2.4] - 2026-12-28
 
 ### Fixed

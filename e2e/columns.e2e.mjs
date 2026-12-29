@@ -441,18 +441,79 @@ async function ariaSort(page) {
 
 async function gripAndSort(page) {
   console.log('\nDrag symbol and sorting');
-  const grips = await page.evaluate(() =>
-    [...document.querySelectorAll('thead th')].map((th) => {
-      const r = th.getBoundingClientRect();
-      const g = th.querySelector('.dh-drag-grip').getBoundingClientRect();
-      return { key: th.dataset.dhColumn, right: r.right - g.right, left: g.left - r.left, width: r.width };
-    }),
-  );
-  check(
-    'drag symbol at the right of every header cell',
-    grips.every((g) => g.left > g.width / 2 && g.right < 30),
-    JSON.stringify(grips.map((g) => [g.key, Math.round(g.right)])),
-  );
+  // Text column: wide, so there is room. Hovering tells sorting (title) and dragging (rest) apart.
+  const grip = await page.evaluate(() => {
+    const th = document.querySelector('thead th[data-dh-column="text"]');
+    const g = th.querySelector('.dh-drag-grip');
+    return {
+      right: th.getBoundingClientRect().right - g.getBoundingClientRect().right,
+      visibility: getComputedStyle(g).visibility,
+    };
+  });
+  check('drag symbol at the right where there is room', grip.right > 0 && grip.right < 30 && grip.visibility === 'visible', JSON.stringify(grip));
+  const hover = async (x) => {
+    const box = await headerBox(page, 'name');
+    await page.mouse.move(box.x + (x < 0 ? box.width + x : x), box.y + box.height / 2);
+    await settle(page, 350);
+    return page.evaluate(() => {
+      const th = document.querySelector('thead th[data-dh-column="name"]');
+      return {
+        cursor: getComputedStyle(th).cursor,
+        arrow: +getComputedStyle(th.querySelector('.dh-sort-indicator'), '::after').opacity,
+      };
+    });
+  };
+  const onTitle = await hover(20);
+  check('over the title: pointer cursor and arrow', onTitle.cursor === 'pointer' && onTitle.arrow > 0.5, JSON.stringify(onTitle));
+  const beside = await hover(-30);
+  check('next to the title: drag cursor, no arrow', beside.cursor === 'move' && beside.arrow === 0, JSON.stringify(beside));
+
+  // Titles that barely fit, or are block elements: the arrow stays level with the title.
+  for (const [title, html] of [['text', 'Startdatum'], ['block', '<div>Startdatum</div>']]) {
+    for (const width of [300, 120, 80]) {
+      const arrow = await page.evaluate(
+        async ({ html, width }) => {
+          const th = document.querySelector('thead th[data-dh-column="name"]');
+          const table = th.closest('table');
+          const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const indicator = th.querySelector('.dh-sort-indicator');
+          const old = [];
+          for (let n = indicator.previousSibling; n && !n.classList?.contains('dh-drag-grip'); n = n.previousSibling) old.unshift(n);
+          const box = document.createElement('template');
+          box.innerHTML = html;
+          const added = [...box.content.childNodes];
+          for (const n of old) n.remove();
+          indicator.before(...added);
+          const style = document.createElement('style');
+          style.textContent = 'thead th { font-size: 18px; text-align: center !important; }';
+          document.head.append(style);
+          const columns = window.ng.getDirectives(table).find((d) => d.resizeColumn);
+          const before = columns.widths();
+          columns.resizeColumn('name', width);
+          window.ng.applyChanges(th.closest('demo-table') ? window.ng.getComponent(th.closest('demo-table')) : columns);
+          await frame();
+          const range = document.createRange();
+          range.selectNodeContents(added[0]);
+          const t = range.getBoundingClientRect();
+          const i = indicator.getBoundingClientRect();
+          const c = th.getBoundingClientRect();
+          const result = { off: (i.top + i.bottom - t.top - t.bottom) / 2, inside: i.right <= c.right + 0.5, gap: i.left - t.right, width: c.width, grip: getComputedStyle(th.querySelector('.dh-drag-grip')).visibility === 'visible' };
+          for (const n of added) n.remove();
+          indicator.before(...old);
+          style.remove();
+          columns.widths.set(before);
+          await frame();
+          return result;
+        },
+        { html, width },
+      );
+      check(
+        `sort arrow level with the title (${title}, ${width}px)`,
+        Math.abs(arrow.off) < 4 && arrow.inside && arrow.grip === (width === 300) && Math.abs(arrow.width - width) < 1,
+        JSON.stringify(arrow),
+      );
+    }
+  }
 
   let sort = await ariaSort(page);
   check(

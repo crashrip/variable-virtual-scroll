@@ -444,6 +444,15 @@ export class ColumnsDirective implements OnInit {
     for (const [key, behavior] of this.behaviors) {
       behavior.updateSort(this.isSortable(key), this.sortDirection(key));
     }
+    this.placeHeaderSymbols();
+  }
+
+  /** Places sort arrows and drag symbols where the titles leave room. Reads and writes in batches. */
+  private placeHeaderSymbols(): void {
+    const behaviors = [...this.behaviors.values()];
+    for (const b of behaviors) b.resetPlacement();
+    const placements = behaviors.map((b) => b.measurePlacement());
+    behaviors.forEach((b, i) => b.applyPlacement(placements[i]));
   }
 
   private applyLayout(): void {
@@ -493,6 +502,7 @@ export class ColumnsDirective implements OnInit {
       this.behaviors.get(key)?.update(widths[key]);
     }
     this.table.style.width = display && Number.isFinite(display.total) ? `${display.total}px` : '';
+    this.placeHeaderSymbols();
   }
 
   /** Width the table can take without horizontal scrolling. */

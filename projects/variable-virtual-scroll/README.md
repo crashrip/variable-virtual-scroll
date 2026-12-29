@@ -177,7 +177,7 @@ export class AppTable {
 
 - **Import `DYNAMIC_HEIGHT_COLUMNS` in every component whose template contains `columns`, `columnRow` or `*columnCell`.** That includes components that only declare header or row templates.
 - **`columnRow`** goes on the `<tr>`. For a row component whose host is the `<tr>` (`tr[appRow]`), put it on an `<ng-container columnRow>` in the component template that wraps the cells.
-- **Header:** a `columnRow` inside `<thead>` automatically becomes the header row. Every cell gets a resize handle at its right edge and a grip symbol ⠿ on the right of its title, and can be dragged.
+- **Header:** a `columnRow` inside `<thead>` automatically becomes the header row. Every cell gets a resize handle at its right edge and a grip symbol ⠿ on its right (only if there is room next to the title), and can be dragged.
 - **No `columnRow`, no reordering:** rows without `columnRow`, such as detail rows with `colspan`, stay as they are.
 - **Rows from other templates:** rows that come from another template via `ngTemplateOutlet` or `ngComponentOutlet` find their table through the DOM. Nothing else to do.
 
@@ -187,8 +187,8 @@ export class AppTable {
 |---|---|---|
 | Change width | drag the divider between two header cells (cursor `↔`, the grip area sits centered on the border) | focus the handle, `←`/`→` (±10 px), with `Shift` ±50 px |
 | Reset width | double-click the border | focus the handle, `Enter` |
-| Move column | drag the header cell: grip symbol ⠿ on the right of the title, cursor "move", "grabbing" while dragging; the drop line shows the target, `Esc` cancels | focus the header cell, `Alt` + `←`/`→` |
-| Sort (sortable columns) | click the header cell: ascending ▲ → descending ▼ → unsorted. A click after a drag does not sort. | focus the header cell, `Enter` or `Space` |
+| Move column | drag the header cell: grip symbol ⠿ on the right if there is room, cursor "move" next to the title, "grabbing" while dragging; the drop line shows the target, `Esc` cancels | focus the header cell, `Alt` + `←`/`→` |
+| Sort (sortable columns) | click the header cell (over the title and the arrow, the pointer cursor and the sort arrow appear): ascending ▲ → descending ▼ → unsorted. A click after a drag does not sort. | focus the header cell, `Enter` or `Space` |
 
 On the first resize, all columns without a width are fixed at their current width. The table then gets the sum as its width: a wider column widens the table (horizontal scrolling) instead of squeezing the other columns. If rows get taller because a column got narrower, the strategy re-measures them automatically and the visible row stays in place.
 
@@ -229,7 +229,7 @@ API (`exportAs: 'columns'` or `viewChild(ColumnsDirective)`): `reset()` (back to
 
 **Custom storage:** override the `COLUMN_STORAGE` token with `{ load, save, remove }`, for example `{ provide: COLUMN_STORAGE, useValue: webStorage(() => sessionStorage) }`. `load` is synchronous, because the layout must be known before the first render. For a server, load the layout before the table renders and bind it with `[(order)]`, `[(widths)]` and `[(sort)]` instead of `persistKey`; `save` may send it asynchronously.
 
-**Styling:** the width of the grip area on each side of the border is set with `--dh-resize-grip` (default `6px`). The cursors can be changed with `--dh-drag-cursor` (default `move`) and `--dh-dragging-cursor` (default `grabbing`). The grip symbol has the class `.dh-drag-grip` (hide it with `display: none`). The classes `.dh-resize-handle`, `.dh-resize-handle-start`, `.dh-col-ghost`, `.dh-drop-indicator` and `.dh-col-source` are defined in `dynamic-height.css`. The accent color is `--dh-accent`. The sort symbols come from `--dh-sort-asc`, `--dh-sort-desc` and `--dh-sort-none` (CSS `content` strings, default `"▲"`, `"▼"`, `"↕"`); sortable header cells have the class `.dh-col-sortable`.
+**Styling:** the width of the grip area on each side of the border is set with `--dh-resize-grip` (default `6px`). The cursors can be changed with `--dh-drag-cursor` (default `move`) and `--dh-dragging-cursor` (default `grabbing`). The grip symbol has the class `.dh-drag-grip` (hide it with `display: none`). The classes `.dh-resize-handle`, `.dh-resize-handle-start`, `.dh-col-ghost`, `.dh-drop-indicator` and `.dh-col-source` are defined in `dynamic-height.css`. The accent color is `--dh-accent`. The sort arrow looks like Angular Material's. Set your own icon (pointing up, turned for descending) with `--dh-sort-icon: url(…)`. Sortable header cells have the class `.dh-col-sortable` and a right padding of `--dh-sort-space` (default `24px`) as room for the arrow.
 
 ### Limits
 

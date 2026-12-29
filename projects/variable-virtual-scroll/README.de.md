@@ -167,7 +167,7 @@ export class AppTable {
 
 - **`DYNAMIC_HEIGHT_COLUMNS` gehört in jede Komponente, deren Template `columns`, `columnRow` oder `*columnCell` enthält.** Das schließt Komponenten ein, in denen nur Header- oder Zeilen-Templates deklariert sind.
 - **`columnRow`** kommt auf das `<tr>`. Bei einer Zeilen-Komponente, deren Host das `<tr>` ist (`tr[appRow]`), kommt es auf ein `<ng-container columnRow>` im Komponenten-Template, das die Zellen umschließt.
-- **Header:** Ein `columnRow` im `<thead>` wird automatisch zur Kopfzeile. Jede Zelle bekommt am rechten Rand ein Resize-Handle, rechts im Titel ein Griff-Symbol ⠿ und lässt sich ziehen.
+- **Header:** Ein `columnRow` im `<thead>` wird automatisch zur Kopfzeile. Jede Zelle bekommt am rechten Rand ein Resize-Handle, rechts ein Griff-Symbol ⠿ (nur wenn neben dem Titel Platz ist) und lässt sich ziehen.
 - **Kein `columnRow`, keine Umsortierung:** Zeilen ohne `columnRow`, etwa Detailzeilen mit `colspan`, bleiben unverändert.
 - **Zeilen in anderen Templates:** Zeilen, die per `ngTemplateOutlet` oder `ngComponentOutlet` aus einem anderen Template kommen, finden ihre Tabelle über das DOM. Dafür ist nichts weiter zu tun.
 
@@ -177,8 +177,8 @@ export class AppTable {
 |---|---|---|
 | Breite ändern | Trennstrich zwischen zwei Kopfzellen ziehen (Cursor `↔`, die Greiffläche liegt mittig auf der Grenze) | Handle fokussieren, `←`/`→` (±10 px), mit `Shift` ±50 px |
 | Breite zurücksetzen | Doppelklick auf den Rand | Handle fokussieren, `Enter` |
-| Spalte verschieben | Kopfzelle ziehen: Griff-Symbol ⠿ rechts im Titel, Cursor „Verschieben“, beim Ziehen „greifende Hand“; die Drop-Linie zeigt das Ziel, `Esc` bricht ab | Kopfzelle fokussieren, `Alt` + `←`/`→` |
-| Sortieren (sortierbare Spalten) | Klick auf die Kopfzelle: aufsteigend ▲ → absteigend ▼ → unsortiert. Ein Klick nach dem Ziehen sortiert nicht. | Kopfzelle fokussieren, `Enter` oder `Leertaste` |
+| Spalte verschieben | Kopfzelle ziehen: Griff-Symbol ⠿ rechts, falls Platz ist, Cursor „Verschieben“ neben dem Titel, beim Ziehen „greifende Hand“; die Drop-Linie zeigt das Ziel, `Esc` bricht ab | Kopfzelle fokussieren, `Alt` + `←`/`→` |
+| Sortieren (sortierbare Spalten) | Klick auf die Kopfzelle (über Titel und Pfeil erscheinen Zeigehand und Sortierpfeil): aufsteigend ▲ → absteigend ▼ → unsortiert. Ein Klick nach dem Ziehen sortiert nicht. | Kopfzelle fokussieren, `Enter` oder `Leertaste` |
 
 Beim ersten Resize werden alle Spalten ohne Breite auf ihre aktuelle Breite festgelegt. Die Tabelle bekommt dann die Summe als Breite: Eine breitere Spalte verbreitert die Tabelle (horizontales Scrollen), statt die anderen Spalten zu stauchen. Werden Zeilen durch eine schmalere Spalte höher, misst die Strategy sie automatisch neu, und die sichtbare Zeile bleibt stehen.
 
@@ -219,7 +219,7 @@ API (`exportAs: 'columns'` oder `viewChild(ColumnsDirective)`): `reset()` (zurü
 
 **Eigener Speicher:** Den Token `COLUMN_STORAGE` mit `{ load, save, remove }` überschreiben, z. B. `{ provide: COLUMN_STORAGE, useValue: webStorage(() => sessionStorage) }`. `load` ist synchron, weil das Layout vor dem ersten Rendern feststehen muss. Für einen Server das Layout vor dem Rendern der Tabelle laden und mit `[(order)]`, `[(widths)]` und `[(sort)]` binden statt `persistKey`; `save` darf asynchron senden.
 
-**Styling:** Die Breite der Greiffläche pro Seite der Grenze lässt sich über `--dh-resize-grip` einstellen (Default `6px`). Die Cursor lassen sich über `--dh-drag-cursor` (Default `move`) und `--dh-dragging-cursor` (Default `grabbing`) ändern. Das Griff-Symbol hat die Klasse `.dh-drag-grip` (ausblenden mit `display: none`). Die Klassen `.dh-resize-handle`, `.dh-resize-handle-start`, `.dh-col-ghost`, `.dh-drop-indicator` und `.dh-col-source` stehen in `dynamic-height.css`. Die Akzentfarbe lässt sich über `--dh-accent` ändern. Die Sortier-Symbole kommen aus `--dh-sort-asc`, `--dh-sort-desc` und `--dh-sort-none` (CSS-`content`-Strings, Default `"▲"`, `"▼"`, `"↕"`), sortierbare Kopfzellen haben die Klasse `.dh-col-sortable`.
+**Styling:** Die Breite der Greiffläche pro Seite der Grenze lässt sich über `--dh-resize-grip` einstellen (Default `6px`). Die Cursor lassen sich über `--dh-drag-cursor` (Default `move`) und `--dh-dragging-cursor` (Default `grabbing`) ändern. Das Griff-Symbol hat die Klasse `.dh-drag-grip` (ausblenden mit `display: none`). Die Klassen `.dh-resize-handle`, `.dh-resize-handle-start`, `.dh-col-ghost`, `.dh-drop-indicator` und `.dh-col-source` stehen in `dynamic-height.css`. Die Akzentfarbe lässt sich über `--dh-accent` ändern. Der Sortierpfeil sieht aus wie der von Angular Material. Ein eigenes Icon (nach oben zeigend, für absteigend wird es gedreht) kommt über `--dh-sort-icon: url(…)`. Sortierbare Kopfzellen haben die Klasse `.dh-col-sortable` und rechts `--dh-sort-space` (Default `24px`) Innenabstand als Platz für den Pfeil.
 
 ### Grenzen
 
