@@ -139,7 +139,7 @@ export class ColumnRowDirective implements OnInit, OnDestroy, ColumnsRow {
     this.columns = this.injected ?? findColumns(this.host);
     const el = this.host.nodeType === 1 ? (this.host as Element) : this.host.parentElement;
     this.header = !!el?.closest('thead');
-    this.columns?.registerRow(this);
+    this.columns?.registerRow(this, this.header);
     if (!this.columns && !warnedMissingColumns && typeof ngDevMode !== 'undefined' && ngDevMode) {
       warnedMissingColumns = true;
       console.warn(

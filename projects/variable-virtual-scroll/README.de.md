@@ -104,7 +104,7 @@ Für Listen gilt dasselbe mit `<div>`- bzw. `<li>`-Platzhaltern, siehe [Listen u
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 ```
 
-Mit `table-layout: fixed` bleiben die Spaltenbreiten stabil, egal welche Zeilen gerade gerendert sind. Bei `auto` würden sich Breiten und damit Zeilenhöhen beim Scrollen ständig ändern.
+Mit `table-layout: fixed` bleiben die Spaltenbreiten stabil, egal welche Zeilen gerade gerendert sind. Bei `auto` würden sich Breiten und damit Zeilenhöhen beim Scrollen ständig ändern; Tabellen mit `[columns]` verhindern das selbst (siehe [Grenzen](#grenzen)).
 
 ## Listen und Karten
 
@@ -279,7 +279,7 @@ Die Reihenfolge von `columns` aus `read` ist die Reihenfolge in der Tabelle. `vi
 ### Grenzen
 
 - Nur Spalten lassen sich verschieben, keine Zeilen.
-- `table-layout: fixed` ist Pflicht. Die Breiten werden auf die Kopfzellen gesetzt.
+- Ohne `table-layout: fixed` bekommen Spalten ohne `width` die Breite, die zu den ersten gerenderten Zeilen passt, und behalten sie beim Scrollen. Neu gemessen wird, wenn Spalten ein- oder ausgeblendet werden, nach `reset()` und wenn sich die sichtbare Breite ändert. Längerer Inhalt weiter unten bricht um. Sind die ersten Zeilen nicht typisch, `width` setzen. Die ersten Zeilen brauchen `columnRow`. Mit `table-layout: fixed` braucht die Tabelle auch eine `width`, z. B. `100%`.
 - Die `*columnCell`-Zellen einer Zeile sollten statisch sein. Zellen in `@if` funktionieren, aber die erste Zelle einer Zeile darf nicht bedingt sein, weil die anderen Zellen in ihrem Container gerendert werden.
 - `reorderable: false` verhindert nur das Ziehen dieser Spalte. Andere Spalten können trotzdem an ihr vorbei verschoben werden.
 - Spalten-Keys sind statisch: Eine `*columnCell` liest ihren Key einmal. Um die Spalten zu ändern, `[columns]` ändern, nicht den Key einer bestehenden Zelle neu binden.

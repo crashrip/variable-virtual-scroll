@@ -4,6 +4,17 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+### Fixed
+
+- In tables with `[columns]` but without `table-layout: fixed`, the columns changed their widths while
+  scrolling, depending on the rendered rows. They now keep the widths that fit the first rows; given
+  widths are kept exactly.
+- If the title of a sortable column is a binding (`{{ title }}`) or comes later, for example from a
+  translation, the sort arrow could end up over the end of the title, often after coming back to a page.
+- A word wider than its column wraps instead of running into the next column.
+
 ## [0.4.0] - 2026-12-30
 
 ### Added

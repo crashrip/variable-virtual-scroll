@@ -502,7 +502,7 @@ async function sortInAutoLayout(page) {
           columns.sort.set(null);
           columns.widths.set({});
           const style = document.createElement('style');
-          style.textContent = `table.grid { table-layout: auto !important; width: ${tableWidth}; }
+          style.textContent = `body table.grid { table-layout: auto; width: ${tableWidth}; }
             table.grid tbody td { font-size: 0; }
             table.grid tbody td::before { content: 'Text of a cell'; display: block; height: 20px; font-size: 14px; overflow: hidden; }
             .dh-sort-animate, .dh-sort-animate * { transition: none !important; }`;
@@ -526,7 +526,6 @@ async function sortInAutoLayout(page) {
               height: c.height,
               left: t.left,
               oneLine: range.getClientRects().length === 1,
-              inlineWidth: th.style.width,
               fits: t.right <= c.right - parseFloat(s.paddingRight) + 0.5,
               ellipsis: s.overflowX === 'hidden' && s.textOverflow === 'ellipsis',
             };
@@ -551,8 +550,7 @@ async function sortInAutoLayout(page) {
       );
       check(
         `sort arrow keeps the column widths in automatic layout (${title}, ${tableWidth})`,
-        r.idle.inlineWidth === '' &&
-          r.shown.every(
+        r.shown.every(
             (s) =>
               s.widths.every((w, i) => Math.abs(w - r.idle.widths[i]) < 0.1) &&
               s.height === r.idle.height &&
@@ -563,6 +561,119 @@ async function sortInAutoLayout(page) {
       );
     }
   }
+}
+
+/** Automatic layout: the widths follow the first rows and stay, whatever is rendered while scrolling. */
+async function scrollInAutoLayout(page) {
+  console.log('\nScrolling in automatic layout');
+  for (const tableWidth of ['auto', '100%', '700px']) {
+    for (const widths of ['none', 'some', 'all']) {
+      // A fresh page for every case.
+      await page.reload();
+      await page.waitForSelector('tbody tr[aria-rowindex]');
+      await settle(page);
+      const r = await page.evaluate(
+        async ({ tableWidth, mode }) => {
+          const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const vp = document.querySelector('cdk-virtual-scroll-viewport');
+          const table = vp.querySelector('table');
+          const columns = window.ng.getDirectives(table).find((d) => d.resizeColumn);
+          const app = window.ng.getComponent(document.querySelector('app-root'));
+          const defs = app.columns;
+          app.columns = defs.map(({ width, ...def }) =>
+            mode === 'all' ? { ...def, width: width ?? 300 } : mode === 'some' && def.key === 'num' ? { ...def, width } : def,
+          );
+          const style = document.createElement('style');
+          style.textContent = `body table.grid { table-layout: auto; width: ${tableWidth}; }`;
+          document.head.append(style);
+          vp.scrollTop = 0;
+          window.ng.applyChanges(app);
+          await frame();
+          columns.reset();
+          await frame();
+          // What the browser would do with the rows that are rendered now.
+          const natural = () => {
+            const box = document.createElement('div');
+            box.style.cssText = `position: absolute; visibility: hidden; width: ${vp.clientWidth}px`;
+            const copy = table.cloneNode(true);
+            box.append(copy);
+            document.body.append(box);
+            copy.style.width = copy.style.tableLayout = '';
+            for (const e of copy.querySelectorAll('thead th')) {
+              const own = columns.effectiveWidths()[e.dataset.dhColumn];
+              e.style.width = own ? `${own}px` : '';
+            }
+            const result = read(copy);
+            box.remove();
+            return result;
+          };
+          const read = (t = table) => [...t.querySelectorAll('thead th')].map((e) => +e.getBoundingClientRect().width.toFixed(2));
+          const start = read();
+          const naturalStart = natural();
+          let drift = 0;
+          let naturalDrift = 0;
+          const diff = (a, b) => Math.max(...a.map((w, i) => Math.abs(w - b[i])));
+          for (let i = 0; i < 25; i++) {
+            vp.scrollTop += 400;
+            await frame();
+            drift = Math.max(drift, diff(read(), start));
+            naturalDrift = Math.max(naturalDrift, diff(natural(), naturalStart));
+          }
+          columns.setColumnVisible('amount', false);
+          await frame();
+          const hidden = diff(read(), natural());
+          columns.setColumnVisible('amount', true);
+          await frame();
+          const result = { start, naturalStart, hidden, drift, naturalDrift, saved: columns.widths(), overflow: vp.scrollWidth - vp.clientWidth };
+          return result;
+        },
+        { tableWidth, mode: widths },
+      );
+      const name = `(${widths} widths defined, table ${tableWidth})`;
+      check(`column widths stay while scrolling ${name}`, r.drift < 0.1, JSON.stringify(r));
+      check(`the test rows would change them ${name}`, widths === 'all' || r.naturalDrift > 1, `${r.naturalDrift}`);
+      if (widths !== 'all') {
+        check(
+          `start with the widths of the automatic layout ${name}`,
+          r.start.every((w, i) => near(w, r.naturalStart[i], 0.1)),
+        );
+        check(`a hidden column leaves its room to the others ${name}`, r.hidden < 0.1, `${r.hidden}`);
+      }
+      check(`nothing is stored as a user width ${name}`, Object.keys(r.saved).length === 0);
+    }
+  }
+}
+
+/** Titles that get their text after the arrow was placed (bindings, translations). */
+async function lateTitle(page) {
+  console.log('\nLate title');
+  await page.reload();
+  await page.waitForSelector('tbody tr[aria-rowindex]');
+  const gaps = await page.evaluate(async () => {
+    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const table = document.querySelector('cdk-virtual-scroll-viewport table');
+    const columns = window.ng.getDirectives(table).find((d) => d.resizeColumn);
+    const th = table.querySelector('th[data-dh-column="name"]');
+    const text = [...th.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    const result = [];
+    for (const title of ['Name', 'Ein Name', 'Nachname']) {
+      text.data = '';
+      columns.sort.set(null);
+      await frame();
+      columns.sort.set({ key: 'name', direction: 'asc' });
+      // Like after creating the cell: the arrow is behind the text node, which is still empty.
+      th.querySelector('.dh-sort-indicator').before(text);
+      await frame();
+      text.data = title;
+      await frame();
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      result.push(range.getBoundingClientRect().left - th.querySelector('.dh-sort-indicator').getBoundingClientRect().right);
+    }
+    columns.sort.set(null);
+    return result;
+  });
+  check('the arrow is in front of a title that comes later', gaps.every((g) => near(g, 4)), gaps.join(', '));
 }
 
 async function gripAndSort(page) {
@@ -823,6 +934,8 @@ try {
   await filling(page);
   await gripAndSort(page);
   await sortInAutoLayout(page);
+  await scrollInAutoLayout(page);
+  await lateTitle(page);
 } finally {
   console.log('');
   check('no console errors or warnings', errors.length === 0, errors.slice(0, 3).join(' | '));

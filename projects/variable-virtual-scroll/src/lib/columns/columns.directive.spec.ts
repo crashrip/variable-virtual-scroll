@@ -197,3 +197,66 @@ describe('ColumnsDirective', () => {
     expect(cells(fixture)[0]).toBe('A C');
   });
 });
+
+@Component({
+  selector: 'dh-titles-table',
+  imports: [ColumnsDirective, ColumnRowDirective, ColumnCellDirective],
+  template: `
+    <table columns sortable [sort]="sort">
+      <thead>
+        <tr columnRow>
+          <th *columnCell="'static'">Name</th>
+          <th *columnCell="'bound'">{{ title() }}</th>
+          <th *columnCell="'nested'"><span>{{ title() }}</span></th>
+          <th *columnCell="'late'"><span>{{ late() }}</span></th>
+          <th *columnCell="'conditional'">
+            @if (late()) {
+              <b>{{ late() }}</b>
+            }
+          </th>
+        </tr>
+      </thead>
+    </table>
+  `,
+})
+class TitlesTable {
+  readonly sort: ColumnSort = { key: 'bound', direction: 'asc' };
+  readonly title = signal('Name');
+  readonly late = signal('');
+}
+
+@Component({
+  imports: [TitlesTable],
+  template: `@if (shown()) {
+    <dh-titles-table />
+  }`,
+})
+class Page {
+  readonly shown = signal(true);
+  readonly table = viewChild(TitlesTable);
+}
+
+describe('sort arrow and titles', () => {
+  /** Columns whose arrow is not directly in front of the text. */
+  const misplaced = (root: HTMLElement) =>
+    [...root.querySelectorAll('th')]
+      .filter((th) => th.textContent!.trim())
+      .filter((th) => !th.querySelector('.dh-sort-indicator')!.nextSibling?.textContent?.trim())
+      .map((th) => th.dataset['dhColumn']);
+
+  it('is in front of bound and late titles, also after coming back to the table', async () => {
+    const fixture = TestBed.createComponent(Page);
+    const root: HTMLElement = fixture.nativeElement;
+    for (let visit = 0; visit < 2; visit++) {
+      fixture.componentInstance.shown.set(true);
+      await fixture.whenStable();
+      expect(misplaced(root)).toEqual([]);
+      fixture.componentInstance.table()!.late.set('Later');
+      await fixture.whenStable();
+      expect(root.textContent).toContain('Later');
+      expect(misplaced(root)).toEqual([]);
+      fixture.componentInstance.shown.set(false);
+      await fixture.whenStable();
+    }
+  });
+});

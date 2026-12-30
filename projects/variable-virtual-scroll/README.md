@@ -114,7 +114,7 @@ Lists get the same with `<div>` or `<li>` placeholders, see [Lists and cards](#l
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 ```
 
-With `table-layout: fixed` the column widths stay stable no matter which rows are rendered. With `auto`, widths and therefore row heights would keep changing while scrolling.
+With `table-layout: fixed` the column widths stay stable no matter which rows are rendered. With `auto`, widths and therefore row heights would keep changing while scrolling; tables with `[columns]` prevent that themselves (see [Limits](#limits)).
 
 ## Lists and cards
 
@@ -289,7 +289,7 @@ The order of `columns` returned by `read` is the order in the table. `visible` a
 ### Limits
 
 - Only columns can be moved, not rows.
-- `table-layout: fixed` is required. The widths are set on the header cells.
+- Without `table-layout: fixed`, columns without a `width` get the width that fits the first rendered rows and keep it while scrolling. It is measured again when columns are shown or hidden, after `reset()`, and when the visible width changes. Longer content further down wraps. If the first rows are not typical, set `width`. The first rows need `columnRow`. With `table-layout: fixed`, the table also needs a `width`, for example `100%`.
 - The `*columnCell` cells of a row should be static. Cells inside `@if` work, but the first cell of a row must not be conditional, because the other cells are rendered in its container.
 - `reorderable: false` only prevents dragging this column. Other columns can still be moved past it.
 - Column keys are static: a `*columnCell` reads its key once. To change the set of columns, change `[columns]`; do not rebind the key of an existing cell.

@@ -20,6 +20,10 @@
  * Columns (table[columns], [columnRow], *columnCell): resize handle, drag ghost and drop line.
  * Colors can be adjusted with --dh-accent.
  */
+/* Column widths do not follow the content: a word wider than its column wraps. */
+:where(table.dh-columns > tbody) {
+  overflow-wrap: break-word;
+}
 .dh-col-header {
   position: relative; /* containing block of the handle; .dh-sticky keeps position: sticky */
 }

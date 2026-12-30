@@ -2,8 +2,10 @@ import {
   DestroyRef,
   Directive,
   ElementRef,
+  Injector,
   OnInit,
   PLATFORM_ID,
+  afterNextRender,
   booleanAttribute,
   computed,
   effect,
@@ -62,6 +64,26 @@ export function findColumns(node: Node | null | undefined): ColumnsDirective | n
   const el = node?.nodeType === 1 ? (node as Element) : (node?.parentElement ?? null);
   const table = el?.closest('table');
   return (table && registry.get(table)) ?? null;
+}
+
+/** Measured widths of a table with automatic layout (see `ColumnsDirective.pinWidths`). */
+interface PinnedWidths {
+  /** Shown columns and their own widths when measured. */
+  columns: string;
+  /** `clientWidth` of the scroll container when measured. */
+  container: number;
+  widths: Record<string, number>;
+  total: number;
+}
+
+/** Whether the app changed the content of a header cell, not the library its handles and symbols. */
+function changesTitle(record: MutationRecord): boolean {
+  if (record.type === 'characterData') return true;
+  return [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)].some(
+    (node) =>
+      node.nodeType === 3 ||
+      (node.nodeType === 1 && !/(^|\s)dh-/.test((node as Element).getAttribute('class') ?? '')),
+  );
 }
 
 /** Layout changes are saved this long (ms) after the last one. */
@@ -146,6 +168,16 @@ export class ColumnsDirective implements OnInit {
   private persistKey: string | null | undefined = undefined;
   /** Width of the scroll container the columns were last filled to. */
   private availableWidth = 0;
+  private readonly injector = inject(Injector);
+  /** Rows outside `<thead>`. */
+  private readonly bodyRows = new Set<ColumnsRow>();
+  /** The first body rows have their content, so automatic widths can be measured. */
+  private bodyRendered = false;
+  private pinned: PinnedWidths | null = null;
+  /** Reports titles that change or get their text after the header was rendered (`{{ title }}`). */
+  private titleObserver: MutationObserver | null = null;
+  /** Rows show different columns until all are done: no widths can be measured. */
+  private orderingRows = false;
 
   private readonly defs = computed(() => new Map(this.columns().map((d) => [d.key, d])));
   /** All known keys: definitions first, then keys that only appear in the header. */
@@ -176,6 +208,7 @@ export class ColumnsDirective implements OnInit {
     const destroyRef = inject(DestroyRef);
     destroyRef.onDestroy(() => {
       registry.delete(this.table);
+      this.titleObserver?.disconnect();
       this.flushSave();
       for (const behavior of this.behaviors.values()) behavior.destroy();
       this.behaviors.clear();
@@ -324,6 +357,7 @@ export class ColumnsDirective implements OnInit {
     this.widths.set({});
     this.visibility.set({});
     this.sort.set(this.defaultSort() ?? null);
+    this.pinned = null;
     this.applyLayout();
     this.layoutChange.emit({ reason: 'reset', ...this.getLayout() });
   }
@@ -421,13 +455,26 @@ export class ColumnsDirective implements OnInit {
   }
 
   /** @internal */
-  registerRow(row: ColumnsRow): void {
+  registerRow(row: ColumnsRow, header: boolean): void {
     this.rows.add(row);
+    if (header) return;
+    this.bodyRows.add(row);
+    if (this.isBrowser && this.bodyRows.size === 1 && !this.bodyRendered) {
+      afterNextRender(
+        () => {
+          this.bodyRendered = this.bodyRows.size > 0;
+          if (this.bodyRendered && !this.pinned) this.applyWidths();
+        },
+        { injector: this.injector },
+      );
+    }
   }
 
   /** @internal */
   unregisterRow(row: ColumnsRow): void {
     this.rows.delete(row);
+    this.bodyRows.delete(row);
+    if (!this.bodyRows.size) this.bodyRendered = false;
   }
 
   /** @internal A header cell was rendered: remember it and add the resize/drag/sort behavior. */
@@ -438,18 +485,33 @@ export class ColumnsDirective implements OnInit {
       const behavior = new HeaderCellBehavior(this, key, el);
       this.behaviors.set(key, behavior);
       behavior.updateSort(this.isSortable(key), this.sortDirection(key));
+      this.observeTitle(el);
     }
     if (!this.headerKeys().includes(key)) this.headerKeys.update((keys) => [...keys, key]);
-    this.applyWidths();
+    if (!this.orderingRows) this.applyWidths();
     this.updateEdges();
     return () => {
       if (this.headers.get(key) !== el) return;
       this.behaviors.get(key)?.destroy();
       this.behaviors.delete(key);
       this.headers.delete(key);
-      this.applyWidths();
+      if (!this.orderingRows) this.applyWidths();
       this.updateEdges();
     };
+  }
+
+  /**
+   * The arrow is placed next to the title's text, which can come later than the cell: bindings are
+   * only filled in after it was created, translations even later.
+   */
+  private observeTitle(el: HTMLElement): void {
+    if (typeof MutationObserver === 'undefined') return;
+    this.titleObserver ??= new MutationObserver((records) => {
+      if (!records.some(changesTitle)) return;
+      this.pinned = null;
+      this.applyWidths();
+    });
+    this.titleObserver.observe(el, { childList: true, characterData: true, subtree: true });
   }
 
   /** @internal Tells screen readers about `message` (polite live region next to the table). */
@@ -533,7 +595,12 @@ export class ColumnsDirective implements OnInit {
   }
 
   private applyOrder(): void {
-    for (const row of this.rows) row.applyOrder();
+    this.orderingRows = true;
+    try {
+      for (const row of this.rows) row.applyOrder();
+    } finally {
+      this.orderingRows = false;
+    }
     this.updateEdges();
   }
 
@@ -552,7 +619,7 @@ export class ColumnsDirective implements OnInit {
    * column widths. Once every column has a width, the table gets their sum as its width, so a
    * wider column makes the table scroll horizontally instead of squeezing the others. If the
    * sum is smaller than the visible width, the last column takes the rest (display only: the
-   * stored widths stay as the user set them).
+   * stored widths stay as the user set them). Without a width for every column, see `pinWidths`.
    */
   private applyWidths(): void {
     const widths = this.effectiveWidths();
@@ -561,8 +628,9 @@ export class ColumnsDirective implements OnInit {
     for (const key of this.headers.keys()) {
       if (widths[key] == null) complete = false;
     }
-    this.availableWidth = complete && this.isBrowser ? this.measureAvailableWidth() : 0;
-    const display = complete ? fillLastColumn(widths, ordered, this.availableWidth) : null;
+    const pinned = complete ? null : this.pinWidths(widths, ordered);
+    this.availableWidth = (complete || pinned) && this.isBrowser ? this.measureAvailableWidth() : 0;
+    const display = complete ? fillLastColumn(widths, ordered, this.availableWidth) : pinned;
     for (const [key, el] of this.headers) {
       const w = display ? display.widths[key] : widths[key];
       if (w != null) {
@@ -570,11 +638,52 @@ export class ColumnsDirective implements OnInit {
         el.style.width = `${w}px`;
       } else {
         el.style.width = '';
+        el.style.boxSizing = '';
       }
       this.behaviors.get(key)?.update(widths[key]);
     }
-    this.table.style.width = display && Number.isFinite(display.total) ? `${display.total}px` : '';
+    const fixed = display && Number.isFinite(display.total);
+    this.table.style.width = fixed ? `${display.total}px` : '';
+    this.table.style.tableLayout = fixed ? 'fixed' : '';
     this.placeHeaderSymbols();
+  }
+
+  /**
+   * With automatic table layout, the browser fits the columns to the rendered rows, so they would
+   * change while scrolling. The widths it chose for the first rows are therefore kept (display
+   * only: not in `widths`, not stored). They are measured again when the shown columns, their own
+   * widths or the visible width change. `null`: nothing to keep.
+   */
+  private pinWidths(
+    widths: Readonly<Record<string, number>>,
+    ordered: readonly string[],
+  ): PinnedWidths | null {
+    if (!this.isBrowser) return null;
+    const columns = JSON.stringify([...ordered].sort().map((key) => [key, widths[key] ?? null]));
+    const container = this.scrollContainer().clientWidth;
+    const old = this.pinned;
+    // Without rows or while hidden (no width) there is nothing to measure.
+    const measurable = this.bodyRendered && container > 0;
+    if (old && old.columns === columns && (old.container === container || !measurable)) return old;
+    this.pinned = null;
+    if (!measurable) return null;
+
+    for (const behavior of this.behaviors.values()) behavior.resetPlacement();
+    this.table.style.width = this.table.style.tableLayout = '';
+    for (const [key, el] of this.headers) {
+      el.style.width = widths[key] != null ? `${widths[key]}px` : '';
+      if (widths[key] != null) el.style.boxSizing = 'border-box';
+    }
+    // Fixed layout does not depend on the rows.
+    if (getComputedStyle(this.table).tableLayout === 'fixed') return null;
+    const measured: Record<string, number> = {};
+    let total = 0;
+    for (const { key, el } of this.orderedHeaders()) {
+      measured[key] = el.getBoundingClientRect().width;
+      total += measured[key];
+    }
+    if (total > 0) this.pinned = { columns, container, widths: measured, total };
+    return this.pinned;
   }
 
   /** Width the table can take without horizontal scrolling. */
