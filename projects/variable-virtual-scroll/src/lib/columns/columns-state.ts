@@ -18,6 +18,8 @@ export interface ColumnDef {
   reorderable?: boolean;
   /** A click on the header cell sorts by this column. Default: the table's `sortable` input. */
   sortable?: boolean;
+  /** Whether the column is shown until the user changes it. Default `true`. */
+  visible?: boolean;
 }
 
 /** Sort direction of a column. */
@@ -29,16 +31,17 @@ export interface ColumnSort {
   direction: SortDirection;
 }
 
-/** Column order, widths (px, border box) and sorting of a table. */
+/** Column order, widths (px, border box), visibility and sorting of a table. */
 export interface ColumnsLayout {
   order: string[];
   widths: Record<string, number>;
+  /** Per key: `false` for hidden columns. */
+  visibility: Record<string, boolean>;
   /** Missing or `null`: not sorted. */
   sort?: ColumnSort | null;
 }
 
 export const MIN_COLUMN_WIDTH = 40;
-const LAYOUT_VERSION = 1;
 
 /**
  * The known keys in the preferred order: preferred keys that are known come first (without
@@ -146,42 +149,88 @@ export function fillLastColumn(
   return { widths: result, total };
 }
 
-export function serializeLayout(layout: ColumnsLayout): string {
-  const data: Record<string, unknown> = { v: LAYOUT_VERSION, order: layout.order, widths: layout.widths };
-  if (layout.sort) data['sort'] = { key: layout.sort.key, direction: layout.sort.direction };
-  return JSON.stringify(data);
+/** One column in a stored layout. */
+export interface StoredColumn {
+  /** `key` of the column. */
+  id: string;
+  visible: boolean;
+  /** Width in px (border box), `null` if the CSS decides. */
+  width: number | null;
 }
 
-/** Parses a stored layout. Anything invalid or from another version yields `null`. */
-export function parseLayout(raw: string | null | undefined): ColumnsLayout | null {
+/** The layout as it is stored: every column, in the order of the table. */
+export interface StoredColumnsLayout {
+  columns: StoredColumn[];
+}
+
+/** What `ColumnLayoutFormat.read` returns; missing values follow the column definitions. */
+export interface StoredColumnsInput {
+  columns: readonly (Pick<StoredColumn, 'id'> & Partial<StoredColumn>)[];
+}
+
+/** Converts between the stored layout and the JSON value the app wants to store. */
+export interface ColumnLayoutFormat {
+  /** The JSON value to store. */
+  write(layout: StoredColumnsLayout): unknown;
+  /** The layout in a stored JSON value, `null` if it is not usable. */
+  read(data: unknown): StoredColumnsInput | null;
+}
+
+export const DEFAULT_COLUMN_LAYOUT_FORMAT: ColumnLayoutFormat = {
+  write: (layout) => layout,
+  read: (data) => data as StoredColumnsInput | null,
+};
+
+/** Up to 0.3.1: `{ v: 1, order, widths, sort }`, `order` empty if no column was moved. The sorting is
+ * no longer stored. */
+function parseVersion1(data: unknown): ColumnsLayout | null {
+  const { v, order, widths } = (data ?? {}) as Record<string, unknown>;
+  if (v !== 1) return null;
+  return {
+    order: Array.isArray(order) ? order.filter((k): k is string => typeof k === 'string') : [],
+    widths: Object.fromEntries(
+      Object.entries(widths ?? {}).filter(([, w]) => typeof w === 'number' && Number.isFinite(w) && w > 0),
+    ),
+    visibility: {},
+  };
+}
+
+export function serializeLayout(
+  layout: StoredColumnsLayout,
+  format: ColumnLayoutFormat = DEFAULT_COLUMN_LAYOUT_FORMAT,
+): string {
+  return JSON.stringify(format.write(layout));
+}
+
+/** Parses a stored layout; missing values are absent in the result. Unusable content yields `null`. */
+export function parseLayout(
+  raw: string | null | undefined,
+  format: ColumnLayoutFormat = DEFAULT_COLUMN_LAYOUT_FORMAT,
+): ColumnsLayout | null {
   if (!raw) return null;
-  let data: unknown;
+  let data: StoredColumnsInput | null;
   try {
-    data = JSON.parse(raw);
+    const json: unknown = JSON.parse(raw);
+    const old = format === DEFAULT_COLUMN_LAYOUT_FORMAT ? parseVersion1(json) : null;
+    if (old) return old;
+    data = format.read(json);
   } catch {
+    // Not JSON, or something the app's format does not know.
     return null;
   }
-  if (!data || typeof data !== 'object') return null;
-  const { v, order, widths, sort } = data as Record<string, unknown>;
-  if (v !== LAYOUT_VERSION) return null;
-  const cleanOrder = Array.isArray(order)
-    ? order.filter((k): k is string => typeof k === 'string')
-    : [];
-  const cleanWidths: Record<string, number> = {};
-  if (widths && typeof widths === 'object' && !Array.isArray(widths)) {
-    for (const [key, w] of Object.entries(widths as Record<string, unknown>)) {
-      if (typeof w === 'number' && Number.isFinite(w) && w > 0) cleanWidths[key] = w;
-    }
+  if (!data || !Array.isArray(data.columns)) return null;
+  const order: string[] = [];
+  const widths: Record<string, number> = {};
+  const visibility: Record<string, boolean> = {};
+  for (const column of data.columns as readonly (Partial<StoredColumn> | null)[]) {
+    const id = column?.id;
+    if (typeof id !== 'string' || order.includes(id)) continue;
+    order.push(id);
+    const { width, visible } = column!;
+    if (typeof width === 'number' && Number.isFinite(width) && width > 0) widths[id] = width;
+    if (typeof visible === 'boolean') visibility[id] = visible;
   }
-  return { order: cleanOrder, widths: cleanWidths, sort: parseSort(sort) };
-}
-
-function parseSort(raw: unknown): ColumnSort | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const { key, direction } = raw as Record<string, unknown>;
-  return typeof key === 'string' && (direction === 'asc' || direction === 'desc')
-    ? { key, direction }
-    : null;
+  return { order, widths, visibility };
 }
 
 function clampIndex(i: number, length: number): number {

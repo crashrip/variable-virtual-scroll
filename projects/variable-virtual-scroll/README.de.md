@@ -131,7 +131,7 @@ Ohne Tabelle funktioniert alles genauso: `*cdkVirtualFor` steht in einem Block-C
 
 ## Spalten: Breite, Reihenfolge, Sortierung
 
-Optional für Tabellen: Spaltenbreiten per Ziehen ändern, Spalten per Drag & Drop umsortieren und nach einer Spalte sortieren. Im Template markierst du nur, **welche Zelle zu welcher Spalte gehört**. Reihenfolge, Breiten, Handles und das Speichern übernimmt die Library.
+Optional für Tabellen: Spaltenbreiten per Ziehen ändern, Spalten per Drag & Drop umsortieren, ausblenden und nach einer Spalte sortieren. Im Template markierst du nur, **welche Zelle zu welcher Spalte gehört**. Reihenfolge, Breiten, Sichtbarkeit, Handles und das Speichern übernimmt die Library.
 
 ```html
 <table [columns]="columns" storageKey="kunden">
@@ -184,6 +184,25 @@ Beim ersten Resize werden alle Spalten ohne Breite auf ihre aktuelle Breite fest
 
 **Kein Leerraum rechts:** Ist die Summe der Spalten schmaler als der sichtbare Bereich (Spalte schmaler gezogen, Fenster breiter), wird die **rechte Spalte** so weit verbreitert, dass die Tabelle genau bis zum rechten Rand reicht. Der Zuschlag gilt nur für die Anzeige: `widths`, `layoutChange` und der gespeicherte Stand enthalten weiter die vom Nutzer gesetzte Breite. Nach einem Verschieben füllt automatisch die neue rechte Spalte auf. Ist die Summe breiter, scrollt die Tabelle wie bisher horizontal.
 
+### Spalten ein- und ausblenden
+
+Ein Menü dafür bringt die Library nicht mit, die App ruft `setColumnVisible` auf:
+
+```html
+<table [columns]="columns" storageKey="kunden" #cols="columns">…</table>
+
+@for (key of cols.effectiveOrder(); track key) {
+  <label>
+    <input type="checkbox" [checked]="cols.isColumnVisible(key)" (change)="cols.setColumnVisible(key, $any($event.target).checked)" />
+    {{ key }}
+  </label>
+}
+```
+
+- Zellen ausgeblendeter Spalten werden nicht gerendert. Die Spalte behält Position, Breite und Sortierung.
+- `visible: false` in der `ColumnDef` blendet eine Spalte aus, bis der Nutzer sie einblendet.
+- Zeilen mit `colspan` sollten die sichtbaren Spalten überspannen: `[attr.colspan]="cols.visibleColumns().length"`.
+
 ### Sortieren
 
 Die Library schaltet nur den Zustand um und zeigt ihn an. **Sortieren muss die App die Daten selbst**, denn nur sie kennt sie (Server, Millionen Zeilen, eigene Vergleichsregeln).
@@ -201,23 +220,59 @@ readonly rows = computed(() => sortRows(this.allRows(), this.sort()));
 - Es wird immer nach höchstens **einer Spalte** sortiert, mit drei Zuständen: aufsteigend → absteigend → unsortiert.
 - Die Kopfzelle bekommt `aria-sort` (`ascending`/`descending`/`none`) und einen Indikator `.dh-sort-indicator` vor dem Titel.
 - Wechselt die Sortierung, verwirft die Strategy beim nächsten Datenstand von `cdkVirtualFor` die gemessenen Höhen und scrollt nach oben. Das gilt auch, wenn die App `sort` von außen setzt. Für eigene Umsortierungen (Filter, „Umkehren“-Button) ruft die App vorher `expectReorder()` am Viewport auf.
-- Mit `storageKey` wird die Sortierung zusammen mit Reihenfolge und Breiten gespeichert. `reset()` hebt sie auf.
+- **Initiale Sortierung:** `[defaultSort]="{ key: 'name', direction: 'asc' }"`. Sie gilt beim Start (außer `[(sort)]` hat schon einen Wert), und `reset()` kehrt zu ihr zurück. Über `[(sort)]` bekommt die App sie wie eine Sortierung durch den Nutzer. Gespeichert wird die Sortierung nicht.
 
 ### Inputs und Outputs (`table[columns]`)
 
 | Name | Typ | Bedeutung |
 |---|---|---|
-| `columns` | `ColumnDef[]` | Optional. `key`, `width`, `minWidth` (Default 40), `maxWidth`, `resizable` und `reorderable` (Default `true`), `sortable` (Default: Wert des Attributs `sortable`). Ohne Definitionen gilt die Reihenfolge der Kopfzeile, und die Breiten kommen aus dem CSS. |
+| `columns` | `ColumnDef[]` | Optional. `key`, `width`, `minWidth` (Default 40), `maxWidth`, `resizable` und `reorderable` (Default `true`), `sortable` (Default: Wert des Attributs `sortable`), `visible` (Default `true`). Ohne Definitionen gilt die Reihenfolge der Kopfzeile, und die Breiten kommen aus dem CSS. |
 | `sortable` | `boolean` | Alle Spalten sortierbar, außer sie haben `sortable: false`. Default `false`. |
-| `storageKey` | `string` | Speichert die vom Nutzer geänderte Reihenfolge, Breiten und Sortierung in `localStorage` unter `dh-columns:<key>` und lädt sie beim Start. Ohne Änderungen (z. B. nach `reset()`) wird nichts gespeichert, dann gelten die Definitionen. |
+| `storageKey` | `string` | Speichert Reihenfolge, Breiten und Sichtbarkeit in `localStorage` unter `dh-columns:<key>`, sobald der Nutzer etwas geändert hat, und lädt sie beim Start (siehe [Gespeicherter Stand](#gespeicherter-stand)). Ohne Änderungen (z. B. nach `reset()`) wird nichts gespeichert, dann gelten die Definitionen. |
 | `[(order)]` | `string[]` | Two-Way-Binding der Reihenfolge. Unbekannte Keys werden ignoriert, fehlende hinten angehängt. |
 | `[(widths)]` | `Record<string, number>` | Two-Way-Binding der vom Nutzer gesetzten Breiten (px, Border-Box). Sie haben Vorrang vor `columns[].width`. |
+| `[(visibility)]` | `Record<string, boolean>` | Two-Way-Binding der vom Nutzer ein- oder ausgeblendeten Spalten. Hat Vorrang vor `columns[].visible`. |
 | `[(sort)]` | `ColumnSort \| null` | Two-Way-Binding der Sortierung: `{ key, direction: 'asc' \| 'desc' }` oder `null`. |
-| `(layoutChange)` | `ColumnsLayoutChange` | Nach jeder Änderung durch den Nutzer oder über die API (`reset`, `moveColumn`, `resizeColumn`, `sortBy`), nicht nach dem Laden oder Binden: `{ reason: 'resize' \| 'move' \| 'sort' \| 'reset', key?, order, widths, sort }`. |
+| `defaultSort` | `ColumnSort \| null` | Sortierung beim Start und nach `reset()`. Default: unsortiert. |
+| `(layoutChange)` | `ColumnsLayoutChange` | Nach jeder Änderung durch den Nutzer oder über die API (`reset`, `moveColumn`, `resizeColumn`, `setColumnVisible`, `sortBy`), nicht nach dem Laden oder Binden: `{ reason: 'resize' \| 'move' \| 'visibility' \| 'sort' \| 'reset', key?, order, widths, visibility, sort }`. |
 
-API (`exportAs: 'columns'` oder `viewChild(ColumnsDirective)`): `reset()` (zurück zu den Definitionen, löscht den gespeicherten Stand), `getLayout()`, `moveColumn(key, index)`, `resizeColumn(key, px)`, `resetColumnWidth(key)`, `sortBy(key, direction)` (`sortBy(null)` hebt die Sortierung auf), `isSortable(key)`.
+API (`exportAs: 'columns'` oder `viewChild(ColumnsDirective)`): `reset()` (Reihenfolge, Breiten und Sichtbarkeit zurück zu den Definitionen, Sortierung zurück zu `defaultSort`; löscht den gespeicherten Stand), `getLayout()`, `moveColumn(key, index)`, `resizeColumn(key, px)`, `resetColumnWidth(key)`, `setColumnVisible(key, visible)`, `isColumnVisible(key)`, `visibleColumns()`, `sortBy(key, direction)` (`sortBy(null)` hebt die Sortierung auf), `isSortable(key)`.
 
-**Eigener Speicher:** Den Token `COLUMN_STORAGE` mit `{ load, save, remove }` überschreiben, z. B. `{ provide: COLUMN_STORAGE, useValue: webStorage(() => sessionStorage) }`. `load` ist synchron, weil das Layout vor dem ersten Rendern feststehen muss. Für einen Server das Layout vor dem Rendern der Tabelle laden und mit `[(order)]`, `[(widths)]` und `[(sort)]` binden statt `persistKey`; `save` darf asynchron senden.
+#### Gespeicherter Stand
+
+Gespeichert wird jede Spalte, in der Reihenfolge der Tabelle. `width` ist `null`, wenn das CSS die Breite bestimmt:
+
+```json
+{
+  "columns": [
+    { "id": "name", "visible": true, "width": 160 },
+    { "id": "id", "visible": false, "width": 90 }
+  ]
+}
+```
+
+**Eigenes Format:** `provideColumnLayoutFormat` legt den gespeicherten JSON-Wert fest, `webStorage` den Namen des Eintrags. Beides kommt in die `providers` der App oder einer Komponente:
+
+```ts
+interface MeineSpalte { name: string; versteckt: boolean; px: number | null }
+
+providers: [
+  { provide: COLUMN_STORAGE, useValue: webStorage(() => localStorage, (key) => `meine-app.${key}`) },
+  provideColumnLayoutFormat({
+    write: ({ columns }) => ({
+      spalten: columns.map((c): MeineSpalte => ({ name: c.id, versteckt: !c.visible, px: c.width })),
+    }),
+    read: (data) => {
+      const { spalten } = data as { spalten: MeineSpalte[] };
+      return { columns: spalten.map((c) => ({ id: c.name, visible: !c.versteckt, width: c.px })) };
+    },
+  }),
+]
+```
+
+Die Reihenfolge von `columns` aus `read` ist die Reihenfolge in der Tabelle. `visible` und `width` dürfen fehlen, dann gelten die Definitionen. Wirft `read` einen Fehler oder liefert `null`, etwa bei einem Eintrag in einem älteren Format, wird der Eintrag ignoriert.
+
+**Eigener Speicher:** Den Token `COLUMN_STORAGE` mit `{ load, save, remove }` überschreiben, z. B. `{ provide: COLUMN_STORAGE, useValue: webStorage(() => sessionStorage) }`. `load` ist synchron, weil das Layout vor dem ersten Rendern feststehen muss. Für einen Server das Layout vor dem Rendern der Tabelle laden und mit `[(order)]`, `[(widths)]`, `[(visibility)]` und `[(sort)]` binden statt `storageKey`; `save` darf asynchron senden.
 
 **Styling:** Die Breite der Greiffläche pro Seite der Grenze lässt sich über `--dh-resize-grip` einstellen (Default `6px`). Die Cursor lassen sich über `--dh-drag-cursor` (Default `move`) und `--dh-dragging-cursor` (Default `grabbing`) ändern. Das Griff-Symbol hat die Klasse `.dh-drag-grip` (ausblenden mit `display: none`). Die Klassen `.dh-resize-handle`, `.dh-resize-handle-start`, `.dh-col-ghost`, `.dh-drop-indicator` und `.dh-col-source` stehen in `dynamic-height.css`. Die Akzentfarbe lässt sich über `--dh-accent` ändern. Der Sortierpfeil sieht aus wie der von Angular Material. Ein eigenes Icon (nach oben zeigend, für absteigend wird es gedreht) kommt über `--dh-sort-icon: url(…)`. Sortierbare Kopfzellen haben die Klasse `.dh-col-sortable`. Solange der Pfeil zu sehen ist, rückt der Titel nach rechts; passt er dann nicht mehr, endet er mit „…“.
 

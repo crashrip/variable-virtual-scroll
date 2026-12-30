@@ -187,6 +187,8 @@ export class FakeServer {
 /** Shared UI state of the demo (which rows are expanded). */
 @Injectable({ providedIn: 'root' })
 export class DemoState {
+  /** Shown columns, for the `colspan` of the detail rows. */
+  readonly columnCount = signal(5);
   readonly expanded = signal<ReadonlySet<number>>(new Set());
 
   isExpanded(id: number): boolean {

@@ -32,6 +32,12 @@ demo-cards {
   min-height: 44px;
   padding: 6px 0;
 }
+.column-menu {
+  display: inline-flex;
+  gap: 10px;
+  margin-left: auto;
+  font-size: 12px;
+}
 .search-progress {
   font-size: 12px;
   color: #6b7280;

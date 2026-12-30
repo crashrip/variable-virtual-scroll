@@ -21,6 +21,10 @@ const INTERACTIVE = 'input, button, select, textarea, a[href], label, [contented
 const TITLE_GAP = 4;
 /** Shift of the title for the sort arrow (px): `text-indent` of `.dh-sort-shown` in the CSS. */
 const ARROW_SPACE = 16;
+/** Below this room for the title (in em), it is cut off without an ellipsis. */
+const TINY_TITLE = 1.5;
+/** Width of the cell while the arrow shows next to a title that is cut off, see the CSS. */
+const SHOWN_WIDTH = '--dh-col-shown-width';
 
 /**
  * Pointer and keyboard behavior of one header cell, created by `ColumnsDirective.attachHeader`:
@@ -186,13 +190,14 @@ export class HeaderCellBehavior {
   resetPlacement(): void {
     this.el.classList.remove(...PLACEMENT_CLASSES, 'dh-sort-shown', 'dh-sort-animate');
     this.insertIndicator();
+    this.el.style.removeProperty(SHOWN_WIDTH);
     if (this.indicator) this.indicator.style.margin = '';
   }
 
-  /** @internal Step 2, reads: how the title fits. Returns the classes for it. */
-  measureTitle(): string[] {
+  /** @internal Step 2, reads: how the title fits: the classes for it and the width of the cell. */
+  measureTitle(): { classes: string[]; width: number } {
     const rects = this.indicator ? textRects(this.el) : [];
-    if (!rects.length) return [];
+    if (!rects.length) return { classes: [], width: 0 };
     const { left, right, fontSize } = this.contentBox();
     const classes: string[] = [];
     // One line stays one line when it moves aside. Several lines could wrap differently and
@@ -206,14 +211,15 @@ export class HeaderCellBehavior {
     // Half a pixel of tolerance for rounded text widths.
     if (width > available + 0.5) {
       classes.push('dh-col-title-cut');
-      if (available < 2.5 * fontSize) classes.push('dh-col-title-tiny');
+      if (available < TINY_TITLE * fontSize) classes.push('dh-col-title-tiny');
     }
-    return classes;
+    return { classes, width: this.el.getBoundingClientRect().width };
   }
 
   /** @internal Step 3, writes: the title next to its arrow. */
-  showArrow(classes: string[]): void {
+  showArrow({ classes, width }: { classes: string[]; width: number }): void {
     this.el.classList.add(...classes);
+    if (classes.includes('dh-col-title-cut')) this.el.style.setProperty(SHOWN_WIDTH, `${width}px`);
     if (this.indicator) this.el.classList.add('dh-sort-shown');
   }
 
@@ -301,6 +307,7 @@ export class HeaderCellBehavior {
     this.indicator?.remove();
     this.el.classList.remove('dh-col-header', 'dh-col-reorderable', 'dh-col-sortable', 'dh-sort-hover');
     this.el.classList.remove(...PLACEMENT_CLASSES, 'dh-sort-shown', 'dh-sort-animate');
+    this.el.style.removeProperty(SHOWN_WIDTH);
     this.el.removeAttribute('aria-sort');
     this.el.removeAttribute('aria-description');
     this.el.removeAttribute('aria-keyshortcuts');

@@ -194,7 +194,7 @@
   </tr>
   @if (state.isExpanded(row.id)) {
     <tr class="detail">
-      <td colspan="5">Detail row for {{ row.name }}: {{ row.text }} {{ row.text }}</td>
+      <td [attr.colspan]="state.columnCount()">Detail row for {{ row.name }}: {{ row.text }} {{ row.text }}</td>
     </tr>
   }
 </ng-template>

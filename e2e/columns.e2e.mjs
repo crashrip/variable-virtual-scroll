@@ -53,6 +53,14 @@ async function layout(page) {
   });
 }
 
+/** Columns and widths in the saved layout. */
+function storedColumns(l) {
+  return JSON.parse(l.stored ?? '{}').columns ?? [];
+}
+function storedWidths(l) {
+  return Object.fromEntries(storedColumns(l).map((c) => [c.id, c.width]));
+}
+
 async function settle(page, ms = 150) {
   await page.waitForTimeout(ms);
   await page.evaluate(
@@ -295,8 +303,13 @@ async function persistence(page) {
   const before = await layout(page);
   check(
     'layout saved to localStorage',
-    !!before.stored && JSON.parse(before.stored).order.join() === before.order.join(),
+    !!before.stored && storedColumns(before).map((c) => c.id).join() === before.order.join(),
     before.stored ?? 'nothing stored',
+  );
+  check(
+    'every column has id, visible and width',
+    storedColumns(before).length === 5 &&
+      storedColumns(before).every((c) => c.id && c.visible === true && c.width > 0),
   );
   await page.reload();
   await page.waitForSelector('tbody tr[aria-rowindex]');
@@ -309,6 +322,41 @@ async function persistence(page) {
     JSON.stringify(after.widths),
   );
   check('restored body rows follow the header', rowsFollow(after) && aligned(after));
+}
+
+async function visibility(page) {
+  console.log('\nShow and hide columns');
+  const before = await layout(page);
+  await page.click('[data-test="column-name"]');
+  await settle(page, 400);
+  let l = await layout(page);
+  const without = before.order.filter((k) => k !== 'name');
+  check('column hidden in header and rows', same(l.order, without) && rowsFollow(l) && aligned(l), l.order.join(','));
+  const w = await widths(page);
+  check('the other columns fill the width', w.table >= w.client - 1.5, `${w.table} / ${w.client}`);
+  check(
+    'stored as not visible, at its position and with its width',
+    storedColumns(l).map((c) => `${c.id}:${c.visible}`).join() ===
+      before.order.map((k) => `${k}:${k !== 'name'}`).join() && storedWidths(l).name === storedWidths(before).name,
+    l.stored ?? '',
+  );
+  await page.locator('tbody tr[aria-rowindex]').first().click();
+  await settle(page, 200);
+  check('detail row spans the visible columns', aligned(await layout(page)));
+  await page.locator('tbody tr[aria-rowindex]').first().click();
+  await page.reload();
+  await page.waitForSelector('tbody tr[aria-rowindex]');
+  await settle(page, 400);
+  l = await layout(page);
+  check('still hidden after reload', same(l.order, without) && rowsFollow(l) && aligned(l), l.order.join(','));
+  await page.click('[data-test="column-name"]');
+  await settle(page, 400);
+  l = await layout(page);
+  check(
+    'shown again at its position with its width',
+    same(l.order, before.order) && near(l.widths.name, before.widths.name) && rowsFollow(l) && aligned(l),
+    `${l.order.join(',')} ${l.widths.name}`,
+  );
 }
 
 async function variants(page) {
@@ -358,26 +406,25 @@ async function filling(page) {
   check('table spans the visible width', near(w.table, w.client, 1.5), `${w.table} / ${w.client}`);
   check('no horizontal scrollbar', w.scrollWidth <= w.client + 1, `${w.scrollWidth} / ${w.client}`);
   check('the last column takes the rest', l.widths.status > 100 + 50, l.widths.status.toFixed(1));
-  const stored = JSON.parse(l.stored ?? '{}');
   check(
     'the extra width is not stored',
-    stored.widths && stored.widths.status === undefined,
-    JSON.stringify(stored.widths),
+    storedWidths(l).status === 100,
+    JSON.stringify(storedWidths(l)),
   );
 
   // Dragging the filled last column narrower keeps its own width; wider stores what is shown.
   await resize(page, 'status', -30);
   l = await layout(page);
-  let st = JSON.parse(l.stored ?? '{}').widths ?? {};
+  let st = storedWidths(l);
   check(
     'last column dragged narrower: its own width stays, it still fills',
-    (st.status === undefined || st.status === 100) && near((await widths(page)).table, (await widths(page)).client, 1.5),
+    st.status === 100 && near((await widths(page)).table, (await widths(page)).client, 1.5),
     JSON.stringify(st),
   );
   const shown = l.widths.status;
   await resize(page, 'status', 12);
   l = await layout(page);
-  st = JSON.parse(l.stored ?? '{}').widths ?? {};
+  st = storedWidths(l);
   check('last column dragged wider: stores the shown width', near(st.status ?? 0, shown + 12, 2), `${st.status} / ${(shown + 12).toFixed(1)}`);
   await page.click('[data-test=reset-columns]');
   await settle(page, 350);
@@ -437,6 +484,85 @@ async function ariaSort(page) {
       ]),
     ),
   );
+}
+
+/** Columns without widths in a table with automatic layout: the arrow must not change any width. */
+async function sortInAutoLayout(page) {
+  for (const tableWidth of ['auto', '100%', '560px', '330px']) {
+    for (const title of ['Name', 'Startdatum', 'Ein Datum', 'Geplantes Datum']) {
+      const r = await page.evaluate(
+        async ({ tableWidth, title }) => {
+          const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const vp = document.querySelector('cdk-virtual-scroll-viewport');
+          const columns = window.ng.getDirectives(vp.querySelector('table')).find((d) => d.resizeColumn);
+          const app = window.ng.getComponent(document.querySelector('app-root'));
+          const defs = app.columns;
+          const widths = columns.widths();
+          app.columns = defs.map(({ width, ...def }) => def);
+          columns.sort.set(null);
+          columns.widths.set({});
+          const style = document.createElement('style');
+          style.textContent = `table.grid { table-layout: auto !important; width: ${tableWidth}; }
+            table.grid tbody td { font-size: 0; }
+            table.grid tbody td::before { content: 'Text of a cell'; display: block; height: 20px; font-size: 14px; overflow: hidden; }
+            .dh-sort-animate, .dh-sort-animate * { transition: none !important; }`;
+          document.head.append(style);
+          const th = vp.querySelector('th[data-dh-column="name"]');
+          const text = [...th.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+          const old = text.data;
+          text.data = title;
+          window.ng.applyChanges(app);
+          await frame();
+          columns.reset();
+          await frame();
+          const read = () => {
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            const s = getComputedStyle(th);
+            const c = th.getBoundingClientRect();
+            const t = range.getBoundingClientRect();
+            return {
+              widths: [...vp.querySelectorAll('thead th')].map((e) => +e.getBoundingClientRect().width.toFixed(2)),
+              height: c.height,
+              left: t.left,
+              oneLine: range.getClientRects().length === 1,
+              inlineWidth: th.style.width,
+              fits: t.right <= c.right - parseFloat(s.paddingRight) + 0.5,
+              ellipsis: s.overflowX === 'hidden' && s.textOverflow === 'ellipsis',
+            };
+          };
+          const idle = read();
+          const shown = [];
+          for (const direction of ['asc', 'desc']) {
+            columns.sort.set({ key: 'name', direction });
+            await frame();
+            shown.push(read());
+          }
+          columns.sort.set(null);
+          text.data = old;
+          style.remove();
+          app.columns = defs;
+          window.ng.applyChanges(app);
+          columns.widths.set(widths);
+          await frame();
+          return { idle, shown };
+        },
+        { tableWidth, title },
+      );
+      check(
+        `sort arrow keeps the column widths in automatic layout (${title}, ${tableWidth})`,
+        r.idle.inlineWidth === '' &&
+          r.shown.every(
+            (s) =>
+              s.widths.every((w, i) => Math.abs(w - r.idle.widths[i]) < 0.1) &&
+              s.height === r.idle.height &&
+              s.left > r.idle.left + 10 === r.idle.oneLine &&
+              (s.fits || s.ellipsis),
+          ),
+        JSON.stringify(r),
+      );
+    }
+  }
 }
 
 async function gripAndSort(page) {
@@ -626,8 +752,8 @@ async function gripAndSort(page) {
   check('click sorts ascending', sort.name === 'ascending', JSON.stringify(sort));
   check('rows are sorted and shown from the top', names[0] === 'Anna #0' && names[1] === 'Anna #10' && top === 0, `${names} @${top}`);
   check(
-    'sort state is stored',
-    (await layout(page)).stored?.includes('"sort":{"key":"name","direction":"asc"}'),
+    'the sorting is not stored',
+    !(await layout(page)).stored?.includes('sort'),
   );
 
   await clickName();
@@ -691,10 +817,12 @@ try {
   await keyboard(page);
   await heights(page);
   await persistence(page);
+  await visibility(page);
   await variants(page);
   await reset(page);
   await filling(page);
   await gripAndSort(page);
+  await sortInAutoLayout(page);
 } finally {
   console.log('');
   check('no console errors or warnings', errors.length === 0, errors.slice(0, 3).join(' | '));

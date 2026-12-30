@@ -58,13 +58,19 @@
  * Material's: up = ascending, turned = descending, faint on hover = not sorted. Another icon:
  * --dh-sort-icon: url(…), pointing up; its shape is filled with the text color.
  */
-/* The title moves aside for the arrow: 12px and a gap of 4px. */
+/*
+ * The title moves aside for the arrow: 12px and a gap of 4px. As a percentage, the indent does not
+ * count for the content width of the cell: without table-layout: fixed, 16px would widen the column.
+ */
 .dh-col-sortable.dh-sort-shown,
 .dh-col-sortable.dh-sort-reserved {
-  text-indent: 16px;
+  text-indent: min(16px, 100%);
 }
-.dh-col-sortable.dh-col-one-line.dh-sort-shown {
+/* One line stays one line. nowrap raises the minimum width of the column, so its width is kept. */
+.dh-col-sortable.dh-col-one-line.dh-col-title-cut.dh-sort-shown {
   white-space: nowrap;
+  box-sizing: border-box;
+  width: var(--dh-col-shown-width);
 }
 .dh-col-sortable.dh-sort-animate {
   transition: text-indent 0.15s;

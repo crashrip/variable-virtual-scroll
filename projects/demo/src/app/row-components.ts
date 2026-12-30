@@ -49,7 +49,7 @@ export class TrRowComponent {
     </tr>
     @if (state.isExpanded(row().id)) {
       <tr class="detail">
-        <td colspan="5">
+        <td [attr.colspan]="state.columnCount()">
           Detail row (display: contents component) for {{ row().name }}: {{ row().text }}
         </td>
       </tr>

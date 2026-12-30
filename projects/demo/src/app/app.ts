@@ -106,6 +106,7 @@ export class App {
   constructor() {
     setInterval(() => this.refreshMetrics(), 250);
     this.searchAllRows();
+    effect(() => this.state.columnCount.set(this.table()?.columnState().visibleColumns().length || 1));
   }
 
   protected setView(value: string): void {

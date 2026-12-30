@@ -18,7 +18,8 @@ interface CellEntry {
   key: string;
   /** Template order, keeps cells with the same rank in their declared order. */
   seq: number;
-  view: EmbeddedViewRef<ColumnCellContext>;
+  /** Missing while the column is hidden. */
+  view?: EmbeddedViewRef<ColumnCellContext>;
   detachHeader?: () => void;
 }
 
@@ -29,7 +30,7 @@ export interface ColumnCellContext {
 
 /**
  * A row whose cells (`*columnCell="key"`) are rendered in the column order of the surrounding
- * `table[columns]`. Put it on the `<tr>` or on an `<ng-container>` inside it, e.g. in a
+ * `table[columns]`; cells of hidden columns are not rendered. Put it on the `<tr>` or on an `<ng-container>` inside it, e.g. in a
  * row component whose host is the `<tr>`. Inside `<thead>` the cells become header cells with
  * resize handle and drag & drop.
  *
@@ -67,10 +68,21 @@ export class ColumnRowDirective implements OnInit, OnDestroy, ColumnsRow {
     const key = cell.key();
     const seq = this.seq++;
     this.container ??= cell.viewContainer;
-    const index = this.entries.filter((e) => this.compare(e, key, seq) < 0).length;
-    const view = this.container.createEmbeddedView(cell.template, { $implicit: key }, { index });
-    const entry: CellEntry = { cell, key, seq, view };
+    const entry: CellEntry = { cell, key, seq };
+    if (this.visible(key)) {
+      this.render(entry, this.entries.filter((e) => e.view && this.compare(e, key, seq) < 0).length);
+    }
     this.entries.push(entry);
+  }
+
+  private visible(key: string): boolean {
+    return this.columns?.isColumnVisible(key) ?? true;
+  }
+
+  private render(entry: CellEntry, index: number): void {
+    const { cell, key } = entry;
+    const view = this.container!.createEmbeddedView(cell.template, { $implicit: key }, { index });
+    entry.view = view;
     if (this.header && this.columns) {
       // nodeType instead of `instanceof`: no DOM globals on the server.
       const el = view.rootNodes.find((n): n is HTMLElement => (n as Node).nodeType === 1);
@@ -83,18 +95,34 @@ export class ColumnRowDirective implements OnInit, OnDestroy, ColumnsRow {
     const i = this.entries.findIndex((e) => e.cell === cell);
     if (i < 0) return;
     const [entry] = this.entries.splice(i, 1);
-    entry.detachHeader?.();
-    // When the whole row is destroyed, Angular has already destroyed the cell views.
-    if (!entry.view.destroyed) entry.view.destroy();
+    this.remove(entry);
   }
 
-  /** @internal Brings the cell views into the current column order. */
+  private remove(entry: CellEntry): void {
+    const { view, detachHeader } = entry;
+    entry.view = entry.detachHeader = undefined;
+    detachHeader?.();
+    // When the whole row is destroyed, Angular has already destroyed the cell views.
+    if (view && !view.destroyed) view.destroy();
+  }
+
+  /** @internal Renders the cells of the visible columns in the current column order. */
   applyOrder(): void {
     const container = this.container;
-    if (!container || this.entries.length < 2) return;
-    const sorted = [...this.entries].sort((a, b) => this.compare(a, b.key, b.seq));
+    if (!container) return;
+    for (const entry of this.entries) {
+      if (entry.view && !this.visible(entry.key)) this.remove(entry);
+    }
+    const shown = this.entries.filter((e) => this.visible(e.key));
+    const sorted = shown.sort((a, b) => this.compare(a, b.key, b.seq));
     sorted.forEach((entry, i) => {
-      if (container.indexOf(entry.view) !== i) container.move(entry.view, i);
+      if (!entry.view) {
+        this.render(entry, i);
+        // Bindings in the cell: the header is measured, and the column shows without delay.
+        entry.view!.detectChanges();
+      } else if (container.indexOf(entry.view) !== i) {
+        container.move(entry.view, i);
+      }
     });
   }
 

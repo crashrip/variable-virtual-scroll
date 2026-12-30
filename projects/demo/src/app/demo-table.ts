@@ -34,6 +34,20 @@ export interface RowContext<T> {
         <button type="button" (click)="searchOpen.set(true)">Suchen (Strg+F)</button>
       }
       <ng-content />
+      <span class="column-menu">
+        Spalten:
+        @for (key of cols.effectiveOrder(); track key) {
+          <label>
+            <input
+              type="checkbox"
+              [checked]="cols.isColumnVisible(key)"
+              (change)="cols.setColumnVisible(key, $any($event.target).checked)"
+              [attr.data-test]="'column-' + key"
+            />
+            {{ key }}
+          </label>
+        }
+      </span>
     </div>
     <cdk-virtual-scroll-viewport
       dynamicHeight
@@ -47,7 +61,7 @@ export interface RowContext<T> {
       class="viewport"
       (scrolledIndexChange)="firstVisibleIndexChange.emit($event)"
     >
-      <table class="grid" [columns]="columns()" [storageKey]="storageKey()" [(sort)]="sort">
+      <table #cols="columns" class="grid" [columns]="columns()" [storageKey]="storageKey()" [(sort)]="sort">
         <thead class="dh-sticky">
           <ng-container *ngTemplateOutlet="headerTemplate()" />
         </thead>
@@ -58,7 +72,7 @@ export interface RowContext<T> {
             />
           </ng-container>
           <tr *loadingRow class="loading-row" data-test="loading-row">
-            <td [attr.colspan]="columnCount()">
+            <td [attr.colspan]="cols.visibleColumns().length">
               <span class="spinner" aria-hidden="true"></span> Lade weitere Einträge …
             </td>
           </tr>
@@ -74,7 +88,6 @@ export class DemoTable<T> {
   readonly trackBy = input<TrackByFunction<T>>((_: number, row: T) => row);
   readonly estimatedRowHeight = input(48);
   readonly columns = input<readonly ColumnDef[]>([]);
-  readonly columnCount = input(5);
   readonly storageKey = input<string>();
   readonly loadMore = input<LoadMoreFn | null>(null);
   readonly hasMore = input(true);

@@ -141,7 +141,7 @@ Everything works the same without a table: `*cdkVirtualFor` sits in a block cont
 
 ## Columns: width, order, sorting
 
-Optional for tables: resize columns by dragging, reorder them by drag and drop, and sort by one column. In the template you only mark **which cell belongs to which column**. The library handles order, widths, handles and persistence.
+Optional for tables: resize columns by dragging, reorder them by drag and drop, hide them, and sort by one column. In the template you only mark **which cell belongs to which column**. The library handles order, widths, visibility, handles and persistence.
 
 ```html
 <table [columns]="columns" storageKey="customers">
@@ -194,6 +194,25 @@ On the first resize, all columns without a width are fixed at their current widt
 
 **No empty space on the right:** if the columns add up to less than the visible width (a column dragged narrower, a wider window), the **rightmost column** is widened so the table reaches exactly to the right edge. The extra width is display only: `widths`, `layoutChange` and the stored layout keep the width the user set. After a move, the new rightmost column fills up. If the sum is wider, the table scrolls horizontally as before.
 
+### Showing and hiding columns
+
+The library has no menu for this; the app calls `setColumnVisible`:
+
+```html
+<table [columns]="columns" storageKey="customers" #cols="columns">…</table>
+
+@for (key of cols.effectiveOrder(); track key) {
+  <label>
+    <input type="checkbox" [checked]="cols.isColumnVisible(key)" (change)="cols.setColumnVisible(key, $any($event.target).checked)" />
+    {{ key }}
+  </label>
+}
+```
+
+- Cells of hidden columns are not rendered. The column keeps its position, width and sorting.
+- `visible: false` in the `ColumnDef` hides a column until the user shows it.
+- Rows with `colspan` should span the visible columns: `[attr.colspan]="cols.visibleColumns().length"`.
+
 ### Sorting
 
 The library only switches and shows the state. **The app sorts the data itself**, because only the app knows it (server, millions of rows, its own comparison rules).
@@ -211,23 +230,59 @@ readonly rows = computed(() => sortRows(this.allRows(), this.sort()));
 - At most **one column** is sorted at a time, with three states: ascending → descending → unsorted.
 - The header cell gets `aria-sort` (`ascending`/`descending`/`none`) and an indicator `.dh-sort-indicator` in front of the title.
 - When the sort changes, the strategy drops the measured heights with the next data from `cdkVirtualFor` and scrolls to the top. This also applies when the app sets `sort` from outside. For other reorderings (filters, a "reverse" button) the app calls `expectReorder()` on the viewport first.
-- With `storageKey`, the sort is stored together with order and widths. `reset()` clears it.
+- **Initial sorting:** `[defaultSort]="{ key: 'name', direction: 'asc' }"`. It applies at the start (unless `[(sort)]` already has a value), and `reset()` returns to it. With `[(sort)]`, the app gets it like a sorting by the user. The sorting is not stored.
 
 ### Inputs and outputs (`table[columns]`)
 
 | Name | Type | Meaning |
 |---|---|---|
-| `columns` | `ColumnDef[]` | Optional. `key`, `width`, `minWidth` (default 40), `maxWidth`, `resizable` and `reorderable` (default `true`), `sortable` (default: value of the `sortable` attribute). Without definitions the header order applies and the widths come from CSS. |
+| `columns` | `ColumnDef[]` | Optional. `key`, `width`, `minWidth` (default 40), `maxWidth`, `resizable` and `reorderable` (default `true`), `sortable` (default: value of the `sortable` attribute), `visible` (default `true`). Without definitions the header order applies and the widths come from CSS. |
 | `sortable` | `boolean` | All columns sortable, unless they have `sortable: false`. Default `false`. |
-| `storageKey` | `string` | Stores the order, widths and sort the user changed in `localStorage` under `dh-columns:<key>` and loads them on start. Without changes (for example after `reset()`) nothing is stored and the definitions apply. |
+| `storageKey` | `string` | Stores order, widths and visibility in `localStorage` under `dh-columns:<key>` once the user changed something, and loads them on start (see [Stored layout](#stored-layout)). Without changes (for example after `reset()`) nothing is stored and the definitions apply. |
 | `[(order)]` | `string[]` | Two-way binding of the order. Unknown keys are ignored, missing ones appended. |
 | `[(widths)]` | `Record<string, number>` | Two-way binding of the widths the user set (px, border box). They take precedence over `columns[].width`. |
+| `[(visibility)]` | `Record<string, boolean>` | Two-way binding of the columns the user showed or hid. Takes precedence over `columns[].visible`. |
 | `[(sort)]` | `ColumnSort \| null` | Two-way binding of the sort: `{ key, direction: 'asc' \| 'desc' }` or `null`. |
-| `(layoutChange)` | `ColumnsLayoutChange` | After every change by the user or through the API (`reset`, `moveColumn`, `resizeColumn`, `sortBy`), not after loading or binding: `{ reason: 'resize' \| 'move' \| 'sort' \| 'reset', key?, order, widths, sort }`. |
+| `defaultSort` | `ColumnSort \| null` | Sorting at the start and after `reset()`. Default: unsorted. |
+| `(layoutChange)` | `ColumnsLayoutChange` | After every change by the user or through the API (`reset`, `moveColumn`, `resizeColumn`, `setColumnVisible`, `sortBy`), not after loading or binding: `{ reason: 'resize' \| 'move' \| 'visibility' \| 'sort' \| 'reset', key?, order, widths, visibility, sort }`. |
 
-API (`exportAs: 'columns'` or `viewChild(ColumnsDirective)`): `reset()` (back to the definitions, deletes the stored layout), `getLayout()`, `moveColumn(key, index)`, `resizeColumn(key, px)`, `resetColumnWidth(key)`, `sortBy(key, direction)` (`sortBy(null)` clears the sort), `isSortable(key)`.
+API (`exportAs: 'columns'` or `viewChild(ColumnsDirective)`): `reset()` (order, widths and visibility back to the definitions, sorting back to `defaultSort`; deletes the stored layout), `getLayout()`, `moveColumn(key, index)`, `resizeColumn(key, px)`, `resetColumnWidth(key)`, `setColumnVisible(key, visible)`, `isColumnVisible(key)`, `visibleColumns()`, `sortBy(key, direction)` (`sortBy(null)` clears the sort), `isSortable(key)`.
 
-**Custom storage:** override the `COLUMN_STORAGE` token with `{ load, save, remove }`, for example `{ provide: COLUMN_STORAGE, useValue: webStorage(() => sessionStorage) }`. `load` is synchronous, because the layout must be known before the first render. For a server, load the layout before the table renders and bind it with `[(order)]`, `[(widths)]` and `[(sort)]` instead of `persistKey`; `save` may send it asynchronously.
+#### Stored layout
+
+Every column is stored, in the order of the table. `width` is `null` if the CSS decides:
+
+```json
+{
+  "columns": [
+    { "id": "name", "visible": true, "width": 160 },
+    { "id": "id", "visible": false, "width": 90 }
+  ]
+}
+```
+
+**Your own format:** `provideColumnLayoutFormat` defines the stored JSON value, `webStorage` the name of the entry. Both go into the `providers` of the app or of a component:
+
+```ts
+interface MyColumn { name: string; hidden: boolean; px: number | null }
+
+providers: [
+  { provide: COLUMN_STORAGE, useValue: webStorage(() => localStorage, (key) => `my-app.${key}`) },
+  provideColumnLayoutFormat({
+    write: ({ columns }) => ({
+      cols: columns.map((c): MyColumn => ({ name: c.id, hidden: !c.visible, px: c.width })),
+    }),
+    read: (data) => {
+      const { cols } = data as { cols: MyColumn[] };
+      return { columns: cols.map((c) => ({ id: c.name, visible: !c.hidden, width: c.px })) };
+    },
+  }),
+]
+```
+
+The order of `columns` returned by `read` is the order in the table. `visible` and `width` may be missing; then the definitions apply. If `read` throws or returns `null`, for example for an entry in an older format, the entry is ignored.
+
+**Custom storage:** override the `COLUMN_STORAGE` token with `{ load, save, remove }`, for example `{ provide: COLUMN_STORAGE, useValue: webStorage(() => sessionStorage) }`. `load` is synchronous, because the layout must be known before the first render. For a server, load the layout before the table renders and bind it with `[(order)]`, `[(widths)]`, `[(visibility)]` and `[(sort)]` instead of `storageKey`; `save` may send it asynchronously.
 
 **Styling:** the width of the grip area on each side of the border is set with `--dh-resize-grip` (default `6px`). The cursors can be changed with `--dh-drag-cursor` (default `move`) and `--dh-dragging-cursor` (default `grabbing`). The grip symbol has the class `.dh-drag-grip` (hide it with `display: none`). The classes `.dh-resize-handle`, `.dh-resize-handle-start`, `.dh-col-ghost`, `.dh-drop-indicator` and `.dh-col-source` are defined in `dynamic-height.css`. The accent color is `--dh-accent`. The sort arrow looks like Angular Material's. Set your own icon (pointing up, turned for descending) with `--dh-sort-icon: url(…)`. Sortable header cells have the class `.dh-col-sortable`. While the arrow shows, the title moves to the right; if it no longer fits, it ends with an ellipsis.
 

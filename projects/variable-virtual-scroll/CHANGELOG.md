@@ -4,6 +4,30 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+### Added
+
+- Columns can be hidden: `setColumnVisible(key, visible)`, `isColumnVisible(key)`, `visibleColumns()`,
+  the binding `[(visibility)]` and `visible` in `ColumnDef`. `layoutChange` reports it with the reason
+  `visibility`; `ColumnsLayout` has the new property `visibility`.
+- `[defaultSort]` on `table[columns]`: the sorting at the start, to which `reset()` returns.
+- `provideColumnLayoutFormat({ write, read })` defines what is stored for a table with a `storageKey`.
+  The second parameter of `webStorage` gives the name of the entry.
+
+### Changed
+
+- The stored layout is `{ columns: [{ id, visible, width }] }`, with every column in the order of
+  the table. Layouts stored by earlier versions are still read. Once the user has changed something, the
+  widths of all columns are stored, so later changes to `width` in the definitions do not reach that user.
+- The sorting is no longer stored. Use `[defaultSort]` or `[(sort)]` for the sorting at the start.
+
+### Fixed
+
+- In tables without `table-layout: fixed`, showing the sort arrow changed the column widths. The title
+  still moves to the right, but the columns keep their widths; a title that no longer fits ends with an
+  ellipsis, now also in narrower columns than before.
+
 ## [0.3.1] - 2026-12-29
 
 ### Changed

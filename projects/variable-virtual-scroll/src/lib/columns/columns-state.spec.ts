@@ -7,6 +7,7 @@ import {
   sameSort,
   moveItem,
   parseLayout,
+  type ColumnLayoutFormat,
   pruneWidths,
   resolveOrder,
   serializeLayout,
@@ -86,38 +87,74 @@ describe('columns-state', () => {
   });
 
   describe('serialize / parse', () => {
-    it('round-trips a layout', () => {
-      const layout = { order: ['b', 'a'], widths: { a: 120, b: 90 }, sort: null };
-      expect(parseLayout(serializeLayout(layout))).toEqual(layout);
+    const stored = {
+      columns: [
+        { id: 'b', visible: true, width: 90 },
+        { id: 'a', visible: false, width: null },
+      ],
+    };
+    const layout = {
+      order: ['b', 'a'],
+      widths: { b: 90 },
+      visibility: { b: true, a: false },
+    };
+
+    it('stores the columns in their order and reads them back', () => {
+      expect(JSON.parse(serializeLayout(stored))).toEqual(stored);
+      expect(parseLayout(serializeLayout(stored))).toEqual(layout);
     });
 
-    it('round-trips the sort state and drops an invalid one', () => {
-      const layout = { order: [], widths: {}, sort: { key: 'a', direction: 'desc' as const } };
-      expect(parseLayout(serializeLayout(layout))).toEqual(layout);
-      expect(parseLayout('{"v":1,"order":[],"widths":{},"sort":{"key":"a","direction":"up"}}')?.sort).toBeNull();
-      expect(parseLayout('{"v":1,"order":[],"widths":{},"sort":"a"}')?.sort).toBeNull();
+    it('uses the format of the app', () => {
+      const format: ColumnLayoutFormat = {
+        write: ({ columns }) => ({ cols: columns.map((c) => `${c.id}:${c.width ?? ''}`) }),
+        read: (data) => ({
+          columns: (data as { cols: string[] }).cols.map((c) => {
+            const [id, width] = c.split(':');
+            return { id, width: +width };
+          }),
+        }),
+      };
+      expect(serializeLayout(stored, format)).toBe('{"cols":["b:90","a:"]}');
+      expect(parseLayout('{"cols":["b:90","a:"]}', format)).toEqual({
+        order: ['b', 'a'],
+        widths: { b: 90 },
+        visibility: {},
+      });
+      // Content the format does not expect.
+      expect(parseLayout('{"columns":[]}', format)).toBeNull();
+    });
+
+    it('reads layouts stored up to 0.3.1', () => {
+      expect(
+        parseLayout('{"v":1,"order":["b","a"],"widths":{"a":120},"sort":{"key":"a","direction":"asc"}}'),
+      ).toEqual({
+        order: ['b', 'a'],
+        widths: { a: 120 },
+        visibility: {},
+      });
+    });
+
+    it('keeps the default order for old layouts in which only widths changed', () => {
+      expect(parseLayout('{"v":1,"order":[],"widths":{"c":120,"a":"x"}}')).toEqual({
+        order: [],
+        widths: { c: 120 },
+        visibility: {},
+      });
     });
 
     it('rejects broken or foreign content', () => {
-      expect(parseLayout(null)).toBeNull();
-      expect(parseLayout('')).toBeNull();
-      expect(parseLayout('{not json')).toBeNull();
-      expect(parseLayout('42')).toBeNull();
-      expect(parseLayout('{"v":2,"order":["a"],"widths":{}}')).toBeNull();
+      for (const raw of [null, '', '{not json', '42', 'null', '[]', '{"v":2,"order":["a"],"widths":{}}']) {
+        expect(parseLayout(raw)).toBeNull();
+      }
     });
 
     it('drops invalid entries', () => {
-      expect(
-        parseLayout('{"v":1,"order":["a",3,null,"b"],"widths":{"a":"x","b":80,"c":0}}'),
-      ).toEqual({
-        order: ['a', 'b'],
+      const raw =
+        '{"columns":[{"id":"a","width":"x","visible":1},null,3,{"id":"b","width":80},{"id":"a"},{"id":"c","width":0}]}';
+      expect(parseLayout(raw)).toEqual({
+        order: ['a', 'b', 'c'],
         widths: { b: 80 },
-        sort: null,
-      });
-      expect(parseLayout('{"v":1,"order":"a","widths":[1]}')).toEqual({
-        order: [],
-        widths: {},
-        sort: null,
+        visibility: {},
       });
     });
   });

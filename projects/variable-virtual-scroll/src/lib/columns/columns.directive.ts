@@ -17,12 +17,13 @@ import {
 import { isPlatformBrowser } from '@angular/common';
 import { findDynamicHeight } from '../dynamic-height-registry';
 import { DYNAMIC_HEIGHT_LABELS, DynamicHeightLabels } from '../labels';
-import { COLUMN_STORAGE } from './column-storage';
+import { COLUMN_LAYOUT_FORMAT, COLUMN_STORAGE } from './column-storage';
 import {
   ColumnDef,
   ColumnSort,
   ColumnsLayout,
   SortDirection,
+  StoredColumnsLayout,
   clampWidth,
   fillLastColumn,
   insertionToIndex,
@@ -38,17 +39,17 @@ import { HeaderCellBehavior } from './header-behavior';
 
 /**
  * Emitted by `ColumnsDirective` (`layoutChange`) after a change by the user or through its API
- * (`reset`, `moveColumn`, `resizeColumn`, `sortBy`), not after loading or binding a layout.
+ * (`reset`, `moveColumn`, `resizeColumn`, `setColumnVisible`, `sortBy`), not after loading or binding a layout.
  */
 export interface ColumnsLayoutChange extends ColumnsLayout {
-  reason: 'resize' | 'move' | 'sort' | 'reset';
-  /** The column that was resized, moved or sorted (missing for `reset`). */
+  reason: 'resize' | 'move' | 'visibility' | 'sort' | 'reset';
+  /** The column that was resized, moved, shown, hidden or sorted (missing for `reset`). */
   key?: string;
 }
 
 /** What `ColumnsDirective` needs from a `ColumnRowDirective` (interface to avoid an import cycle). */
 export interface ColumnsRow {
-  /** @internal */
+  /** @internal Shows the visible cells in the column order. */
   applyOrder(): void;
 }
 
@@ -95,7 +96,7 @@ export class ColumnsDirective implements OnInit {
       transform: (v) => (Array.isArray(v) ? v : []),
     },
   );
-  /** Saves order, widths and sorting under this key (default storage: `localStorage`). */
+  /** Saves order, widths and visibility under this key (default storage: `localStorage`). */
   readonly storageKey = input<string | null | undefined>(undefined);
   /** Whether columns without `sortable` in their definition can be sorted. Default `false`. */
   readonly sortable = input(false, { transform: booleanAttribute });
@@ -103,13 +104,20 @@ export class ColumnsDirective implements OnInit {
   readonly order = model<readonly string[]>([]);
   /** Widths in px (border box) that override `columns[].width`. */
   readonly widths = model<Readonly<Record<string, number>>>({});
+  /** Shown (`true`) and hidden (`false`) columns; overrides `columns[].visible`. */
+  readonly visibility = model<Readonly<Record<string, boolean>>>({});
   /**
    * The column the data is sorted by (`null`: unsorted). The table only manages this state:
    * sort the data yourself when it changes (`(sortChange)`).
    */
   readonly sort = model<ColumnSort | null>(null);
   /**
-   * After every resize, move, sort or reset, by the user or through the API. Not named
+   * Sorting at the start (if `sort` is not bound to a value) and after `reset()`. The user can
+   * still change or remove it.
+   */
+  readonly defaultSort = input<ColumnSort | null | undefined>(undefined);
+  /**
+   * After every resize, move, show, hide, sort or reset, by the user or through the API. Not named
    * `columnsChange`: together with the input `columns`, Angular would read that as `[(columns)]`.
    */
   readonly layoutChange = output<ColumnsLayoutChange>();
@@ -118,6 +126,7 @@ export class ColumnsDirective implements OnInit {
   readonly labels: DynamicHeightLabels = inject(DYNAMIC_HEIGHT_LABELS);
   private readonly table = inject<ElementRef<HTMLTableElement>>(ElementRef).nativeElement;
   private readonly storage = inject(COLUMN_STORAGE);
+  private readonly format = inject(COLUMN_LAYOUT_FORMAT);
   /** On the server, header cells get no handles or grips (they would not match when hydrating). */
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   /** Visually hidden live region for keyboard moves (created on first use). */
@@ -146,8 +155,10 @@ export class ColumnsDirective implements OnInit {
       [...this.columns().map((d) => d.key), ...this.headerKeys()],
     ),
   );
-  /** The order that is rendered. */
+  /** The order of all columns, including hidden ones. */
   readonly effectiveOrder = computed(() => resolveOrder(this.order(), this.keys()));
+  /** Keys of the shown columns in their order, e.g. for the `colspan` of a detail row. */
+  readonly visibleColumns = computed(() => this.effectiveOrder().filter((key) => this.isColumnVisible(key)));
   /** Width per key in px: user widths, then definition widths; keys without width are absent. */
   readonly effectiveWidths = computed(() => {
     const result: Record<string, number> = {};
@@ -171,10 +182,11 @@ export class ColumnsDirective implements OnInit {
       this.liveRegion?.remove();
     });
 
-    // Order or widths changed through bindings or user actions: update the DOM.
+    // Order, widths or visibility changed through bindings or user actions: update the DOM.
     effect(() => {
       this.effectiveOrder();
       this.effectiveWidths();
+      this.visibleColumns();
       untracked(() => this.applyLayout());
     });
 
@@ -193,15 +205,13 @@ export class ColumnsDirective implements OnInit {
       });
     });
 
-    // Persist (debounced). Only what the user changed: columns that were never moved or
-    // resized keep following the definitions, also when those change later.
+    // Persist (debounced), as soon as the user changed something.
     effect(() => {
       const key = this.storageKey();
-      const layout: ColumnsLayout = {
-        order: [...this.order()],
-        widths: { ...this.widths() },
-        sort: this.sort(),
-      };
+      // Read all of them first: the effect only runs again for signals it has read.
+      const [order, widths, visibility] = [this.order(), this.widths(), this.visibility()];
+      const changed =
+        order.length > 0 || Object.keys(widths).length > 0 || Object.keys(visibility).length > 0;
       untracked(() => {
         if (key !== this.persistKey) {
           // A new key (e.g. another customer in the same component): write what is pending for
@@ -212,7 +222,7 @@ export class ColumnsDirective implements OnInit {
           if (!first && this.layoutLoaded) this.loadLayout(key, true);
           return;
         }
-        if (key) this.scheduleSave(key, layout);
+        if (key) this.scheduleSave(key, changed ? this.storedLayout() : null);
       });
     });
 
@@ -221,6 +231,7 @@ export class ColumnsDirective implements OnInit {
 
   ngOnInit(): void {
     this.layoutLoaded = true;
+    if (!this.sort()) this.sort.set(this.defaultSort() ?? null);
     // The sort state given by a binding is the one the data already has.
     this.appliedSort = this.sort();
     this.loadLayout(this.storageKey(), false);
@@ -228,34 +239,79 @@ export class ColumnsDirective implements OnInit {
 
   /**
    * Applies the layout stored under `key`. `replace`: what is shown now is dropped (another key
-   * at runtime); otherwise the stored widths are merged into the bound ones (start).
+   * at runtime); otherwise the stored values are merged into the bound ones (start).
    */
   private loadLayout(key: string | null | undefined, replace: boolean): void {
-    const stored = key ? parseLayout(this.storage.load(key)) : null;
+    const stored = key ? parseLayout(this.storage.load(key), this.format) : null;
     if (!stored && !replace) return;
-    // A stored sort of a column that no longer exists or is no longer sortable is dropped.
-    const known = this.keys();
-    const sort =
-      stored?.sort && (known.length === 0 || (known.includes(stored.sort.key) && this.isSortable(stored.sort.key)))
-        ? stored.sort
-        : null;
+    if (stored) this.dropDefaults(stored, replace);
     if (replace) {
       this.order.set(stored?.order ?? []);
       this.widths.set(stored?.widths ?? {});
-      this.sort.set(sort);
+      this.visibility.set(stored?.visibility ?? {});
       return;
     }
     if (stored!.order.length) this.order.set(stored!.order);
     this.widths.set({ ...this.widths(), ...stored!.widths });
-    if (sort) this.sort.set(sort);
+    this.visibility.set({ ...this.visibility(), ...stored!.visibility });
   }
 
-  /** Current layout (order of all known columns, the effective widths and the sorting). */
+  /**
+   * Every column is stored, also those the user never touched. Values that equal the definitions
+   * are not user changes, unless they override a bound value.
+   */
+  private dropDefaults(stored: ColumnsLayout, replace: boolean): void {
+    const widths = replace ? {} : this.widths();
+    const visibility = replace ? {} : this.visibility();
+    for (const [key, def] of this.defs()) {
+      if (!(key in widths) && def.width != null && stored.widths[key] === clampWidth(def.width, def)) {
+        delete stored.widths[key];
+      }
+    }
+    for (const key of Object.keys(stored.visibility)) {
+      if (!(key in visibility) && stored.visibility[key] === (this.defs().get(key)?.visible ?? true)) {
+        delete stored.visibility[key];
+      }
+    }
+    const keys = this.keys();
+    const bound = !replace && this.order().length > 0;
+    if (!bound && stored.order.length === keys.length && keys.every((k, i) => k === stored.order[i])) {
+      stored.order = [];
+    }
+  }
+
+  /**
+   * The layout to save: every known column. Changed columns that are not there at the moment
+   * (e.g. defined only for some users) keep their entry.
+   */
+  private storedLayout(): StoredColumnsLayout {
+    const own = this.widths();
+    const widths = this.effectiveWidths();
+    const all = [...this.keys(), ...this.order(), ...Object.keys(own), ...Object.keys(this.visibility())];
+    return {
+      columns: resolveOrder(this.order(), all).map((id) => ({
+        id,
+        visible: this.isColumnVisible(id),
+        width: widths[id] ?? own[id] ?? null,
+      })),
+    };
+  }
+
+  /** Current layout (order of all known columns, the effective widths, visibility and sorting). */
   getLayout(): ColumnsLayout {
-    return { order: [...this.effectiveOrder()], widths: { ...this.effectiveWidths() }, sort: this.sort() };
+    const order = [...this.effectiveOrder()];
+    return {
+      order,
+      widths: { ...this.effectiveWidths() },
+      visibility: Object.fromEntries(order.map((key) => [key, this.isColumnVisible(key)])),
+      sort: this.sort(),
+    };
   }
 
-  /** Back to the definitions: order and widths from `columns` (or the header and CSS), unsorted. */
+  /**
+   * Back to the definitions: order, widths and visibility from `columns` (or the header and CSS),
+   * sorted by `defaultSort`. Deletes the stored layout.
+   */
   reset(): void {
     const key = this.storageKey();
     if (key) {
@@ -266,7 +322,8 @@ export class ColumnsDirective implements OnInit {
     }
     this.order.set([]);
     this.widths.set({});
-    this.sort.set(null);
+    this.visibility.set({});
+    this.sort.set(this.defaultSort() ?? null);
     this.applyLayout();
     this.layoutChange.emit({ reason: 'reset', ...this.getLayout() });
   }
@@ -301,6 +358,19 @@ export class ColumnsDirective implements OnInit {
     this.widths.set(rest);
     this.applyWidths();
     this.layoutChange.emit({ reason: 'resize', key, ...this.getLayout() });
+  }
+
+  /** Shows or hides the column `key`. It keeps its position, width and sorting. */
+  setColumnVisible(key: string, visible: boolean): void {
+    if (this.isColumnVisible(key) === visible) return;
+    this.visibility.set({ ...this.visibility(), [key]: visible });
+    this.applyLayout();
+    this.layoutChange.emit({ reason: 'visibility', key, ...this.getLayout() });
+  }
+
+  /** Whether the column `key` is shown. */
+  isColumnVisible(key: string): boolean {
+    return this.visibility()[key] ?? this.defs().get(key)?.visible ?? true;
   }
 
   /** Sorts by `key` in `direction`, or removes the sorting with `null` (also for a sortable key). */
@@ -557,22 +627,19 @@ export class ColumnsDirective implements OnInit {
   }
 
   /**
-   * Saves `layout` after `SAVE_DELAY_MS`. A layout without any user change (no order, no
-   * widths, no sorting, e.g. after `reset()`) removes the stored one instead, so the
-   * definitions apply on the next load. Before `ngOnInit` the stored layout is not loaded yet:
+   * Saves `layout` after `SAVE_DELAY_MS`. `null` (nothing changed by the user, e.g. after
+   * `reset()`) removes the stored one instead, so the definitions apply on the next load. Before `ngOnInit` the stored layout is not loaded yet:
    * nothing to do.
    */
-  private scheduleSave(key: string, layout: ColumnsLayout): void {
+  private scheduleSave(key: string, layout: StoredColumnsLayout | null): void {
     clearTimeout(this.saveTimer);
-    const unchanged =
-      layout.order.length === 0 && Object.keys(layout.widths).length === 0 && !layout.sort;
-    if (unchanged && !this.layoutLoaded) {
+    if (!layout && !this.layoutLoaded) {
       this.pendingSave = null;
       return;
     }
-    this.pendingSave = unchanged
-      ? () => this.storage.remove(key)
-      : () => this.storage.save(key, serializeLayout(layout));
+    this.pendingSave = layout
+      ? () => this.storage.save(key, serializeLayout(layout, this.format))
+      : () => this.storage.remove(key);
     this.saveTimer = setTimeout(() => this.flushSave(), SAVE_DELAY_MS);
   }
 

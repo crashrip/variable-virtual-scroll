@@ -42,15 +42,22 @@ export {
 // ------------------------------------------------------------------ columns
 
 export {
+  DEFAULT_COLUMN_LAYOUT_FORMAT,
   MIN_COLUMN_WIDTH,
   type ColumnDef,
+  type ColumnLayoutFormat,
   type ColumnSort,
   type ColumnsLayout,
   type SortDirection,
+  type StoredColumn,
+  type StoredColumnsInput,
+  type StoredColumnsLayout,
 } from './lib/columns/columns-state';
 export {
+  COLUMN_LAYOUT_FORMAT,
   COLUMN_STORAGE,
   COLUMN_STORAGE_PREFIX,
+  provideColumnLayoutFormat,
   webStorage,
   type ColumnStorage,
 } from './lib/columns/column-storage';
