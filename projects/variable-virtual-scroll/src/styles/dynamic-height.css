@@ -352,6 +352,130 @@
   stroke-linejoin: round;
 }
 
+/*
+ * Status row ([statusRow]): loading, no data, error. Below the last row it is one line; in an
+ * empty list (.dh-status-empty) it is large. It stays in the visible width of wide tables.
+ */
+.dh-viewport {
+  container-type: inline-size;
+}
+.dh-status-row > .dh-status-cell {
+  padding: 0;
+  border: 0;
+}
+.dh-status {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  /* No influence on the column widths, but as wide as the table, at most as the viewport. */
+  width: 0;
+  min-width: 100%;
+  min-width: min(100%, 100cqw);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  padding: 10px 16px;
+  color: var(--dh-status-color, inherit);
+  text-align: center;
+  white-space: normal;
+  cursor: default;
+}
+.dh-status-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dh-status-hint {
+  opacity: 0.8;
+}
+.dh-status-empty .dh-status {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 24px;
+  padding: 72px 16px;
+}
+.dh-status-empty .dh-status-text {
+  gap: 14px;
+  font-size: 2.2em;
+  line-height: 1.3;
+}
+.dh-status-empty .dh-status-hint {
+  font-size: 1.25em;
+}
+.dh-status-retry {
+  padding: 4px 12px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.dh-status-retry:hover {
+  background: rgb(0 0 0 / 0.07);
+}
+.dh-status-retry:focus-visible {
+  outline: 2px solid var(--dh-accent, #2563eb);
+  outline-offset: 2px;
+}
+.dh-spinner {
+  flex: none;
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  border: 0.14em solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: var(--dh-accent, #2563eb);
+  border-radius: 50%;
+  animation: dh-spin 0.8s linear infinite;
+}
+/* Progress bar: under the text in an empty list, along the top of the row below the last one. */
+.dh-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--dh-progress-height, 4px);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--dh-accent, #2563eb) 22%, transparent);
+}
+.dh-status-empty .dh-progress {
+  position: relative;
+  width: min(360px, 80%);
+  border-radius: 2px;
+}
+.dh-progress-value {
+  height: 100%;
+  background: var(--dh-accent, #2563eb);
+  transition: width 0.2s;
+}
+.dh-progress-indeterminate .dh-progress-value {
+  width: 35%;
+  animation: dh-progress 1.4s ease-in-out infinite;
+}
+@keyframes dh-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(286%);
+  }
+}
+@keyframes dh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dh-spinner {
+    animation-duration: 3s;
+  }
+  .dh-progress-indeterminate .dh-progress-value {
+    animation-duration: 5s;
+  }
+}
+
 /* Text only for screen readers (live region of the column moves). */
 .dh-visually-hidden {
   position: absolute;

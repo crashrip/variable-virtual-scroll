@@ -15,7 +15,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { DynamicHeightHandle, registerDynamicHeight } from './dynamic-height-registry';
+import { DynamicHeightHandle, ListStatus, registerDynamicHeight } from './dynamic-height-registry';
 import {
   DYNAMIC_HEIGHT_DEFAULT_CONFIG,
   DynamicHeightConfig,
@@ -25,6 +25,12 @@ import {
   DynamicHeightScrollOptions,
 } from './dynamic-height-strategy';
 import { LoadMoreController, LoadMoreFn } from './load-more';
+
+/**
+ * "No data" only shows once the list stays empty this long (ms): data from an Observable reaches
+ * `cdkVirtualFor` a moment after the list was created.
+ */
+const EMPTY_DELAY_MS = 100;
 
 function stickyAttribute(value: unknown): boolean | 'auto' {
   return value === 'auto' || value === undefined || value === null ? 'auto' : booleanAttribute(value);
@@ -99,7 +105,14 @@ export class DynamicHeightDirective implements DynamicHeightHandle {
   /** Set to `false` once all data is loaded: `loadMore` is not called any more. */
   readonly hasMore = input(true, { transform: booleanAttribute });
   /**
-   * The loading row (`*loadingRow`) only appears when loading takes longer than this (ms), so
+   * Set to `true` while the app itself loads the data (without `loadMore`, or a whole new data
+   * set). Shows the loading status; `loadMore` is not called meanwhile.
+   */
+  readonly dataLoading = input(false, { transform: booleanAttribute });
+  /** An error of the app's own loading, for the status `error`. `null`: none. */
+  readonly dataError = input<unknown>(null);
+  /**
+   * The loading status (`[statusRow]`, `*loadingRow`) only appears when loading takes longer than this (ms), so
    * fast loads do not flicker. Default 300.
    */
   readonly loadingIndicatorDelay = input(300, { transform: (v: unknown) => numberAttribute(v, 300) });
@@ -107,22 +120,45 @@ export class DynamicHeightDirective implements DynamicHeightHandle {
   /** @internal */
   readonly strategy = new DynamicHeightVirtualScrollStrategy(() => this.readConfig());
 
-  private readonly loadingState = signal(false);
+  private readonly loadMoreRunning = signal(false);
   private readonly loadErrorState = signal<unknown>(null);
   private readonly loadingDelayed = signal(false);
   private readonly endRendered = signal(false);
-  /** Whether a `loadMore` call is running. */
-  readonly loading: Signal<boolean> = this.loadingState.asReadonly();
+  /** Whether data is loading: a `loadMore` call is running or `dataLoading` is set. */
+  readonly loading: Signal<boolean> = computed(() => this.loadMoreRunning() || this.dataLoading());
   /** Error of the last failed `loadMore` call, `null` once a call succeeds. */
   readonly loadError: Signal<unknown> = this.loadErrorState.asReadonly();
   /** Whether the loading row should show: loading takes a while and the end is rendered. */
   readonly loadingRowVisible: Signal<boolean> = computed(
     () => this.loadingDelayed() && this.endRendered(),
   );
+  /** Error of the last failed `loadMore` call or `dataError`, otherwise `null`. */
+  readonly error: Signal<unknown> = computed(() => this.loadErrorState() ?? (this.dataError() || null));
+  /** Whether the list has no rows. */
+  readonly empty: Signal<boolean> = computed(() => this.dataLength() === 0);
+  /**
+   * What `[statusRow]` shows, `null` for nothing: `loading` (longer than `loadingIndicatorDelay`),
+   * `error` or `empty` (no rows, and none to come). Only while the end of the list is rendered.
+   */
+  readonly status: Signal<ListStatus | null> = computed(() => {
+    if (!this.endRendered()) return null;
+    if (this.loadingDelayed()) return 'loading';
+    if (this.error() !== null) return 'error';
+    return this.noData() && this.staysEmpty() ? 'empty' : null;
+  });
+  private readonly dataLength = signal(-1);
+  private readonly noData = computed(
+    () => this.empty() && !this.loading() && !(this.loadMore() && this.hasMore()),
+  );
+  private readonly staysEmpty = signal(false);
 
   private delayTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly loader = new LoadMoreController(
-    (loading) => this.setLoading(loading),
+    (loading) => {
+      this.loadMoreRunning.set(loading);
+      // Right away, not only in the effect: a new load directly after a dropped one waits again.
+      this.updateLoadingDelay(untracked(this.loading));
+    },
     undefined,
     {
       requestCheck: () => this.checkLoadNow(),
@@ -131,6 +167,16 @@ export class DynamicHeightDirective implements DynamicHeightHandle {
   );
 
   constructor() {
+    effect(() => {
+      const loading = this.loading();
+      untracked(() => this.updateLoadingDelay(loading));
+    });
+    effect((onCleanup) => {
+      this.staysEmpty.set(false);
+      if (!this.noData()) return;
+      const timer = setTimeout(() => this.staysEmpty.set(true), EMPTY_DELAY_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
     effect(() => {
       this.readConfig();
       untracked(() => this.strategy.configChanged());
@@ -141,6 +187,7 @@ export class DynamicHeightDirective implements DynamicHeightHandle {
     effect(() => {
       const loadMore = this.loadMore();
       this.hasMore();
+      this.dataLoading();
       this.loadMoreThreshold();
       untracked(() => {
         if (lastLoadMore !== undefined && loadMore !== lastLoadMore) {
@@ -235,15 +282,15 @@ export class DynamicHeightDirective implements DynamicHeightHandle {
 
   private checkLoad(range: ListRange, length: number): void {
     this.endRendered.set(range.end >= length);
+    this.dataLength.set(length);
     this.loader.check(range.end, length, {
       loadMore: this.loadMore(),
       threshold: this.loadMoreThreshold(),
-      hasMore: this.hasMore(),
+      hasMore: this.hasMore() && !this.dataLoading(),
     });
   }
 
-  private setLoading(loading: boolean): void {
-    this.loadingState.set(loading);
+  private updateLoadingDelay(loading: boolean): void {
     if (this.delayTimer !== null) {
       clearTimeout(this.delayTimer);
       this.delayTimer = null;
@@ -258,7 +305,7 @@ export class DynamicHeightDirective implements DynamicHeightHandle {
     } else {
       this.delayTimer = setTimeout(() => {
         this.delayTimer = null;
-        this.loadingDelayed.set(this.loadingState());
+        this.loadingDelayed.set(this.loading());
       }, delay);
     }
   }

@@ -12,7 +12,10 @@ export interface ColumnStorage {
   remove(key: string): void;
 }
 
-/** Prefix of the `localStorage` keys used by the default storage. */
+/**
+ * Prefix that entries had up to version 0.4. Now the entry is named exactly like the `storageKey`;
+ * old entries are still read and replaced with the next change.
+ */
 export const COLUMN_STORAGE_PREFIX = 'dh-columns:';
 
 export const COLUMN_STORAGE = new InjectionToken<ColumnStorage>('COLUMN_STORAGE', {
@@ -48,11 +51,11 @@ export function provideColumnLayoutFormat(format: ColumnLayoutFormat): Provider 
 
 /**
  * Storage backed by a Web Storage object; errors (quota, privacy mode, SSR) are ignored.
- * `entryName` gives the name of the entry for a `storageKey` (default: `dh-columns:<key>`).
+ * `entryName` gives the name of the entry for a `storageKey` (default: exactly the `storageKey`).
  */
 export function webStorage(
   getStorage: () => Storage | undefined,
-  entryName: (key: string) => string = (key) => COLUMN_STORAGE_PREFIX + key,
+  entryName?: (key: string) => string,
 ): ColumnStorage {
   const run = <T>(fn: (s: Storage) => T): T | null => {
     try {
@@ -62,9 +65,25 @@ export function webStorage(
       return null;
     }
   };
+  if (entryName) {
+    return {
+      load: (key) => run((s) => s.getItem(entryName(key))),
+      save: (key, value) => void run((s) => s.setItem(entryName(key), value)),
+      remove: (key) => void run((s) => s.removeItem(entryName(key))),
+    };
+  }
+  const old = (key: string) => COLUMN_STORAGE_PREFIX + key;
   return {
-    load: (key) => run((s) => s.getItem(entryName(key))),
-    save: (key, value) => void run((s) => s.setItem(entryName(key), value)),
-    remove: (key) => void run((s) => s.removeItem(entryName(key))),
+    load: (key) => run((s) => s.getItem(key) ?? s.getItem(old(key))),
+    save: (key, value) =>
+      void run((s) => {
+        s.setItem(key, value);
+        s.removeItem(old(key));
+      }),
+    remove: (key) =>
+      void run((s) => {
+        s.removeItem(key);
+        s.removeItem(old(key));
+      }),
   };
 }

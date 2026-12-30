@@ -26,7 +26,7 @@ async function state(page) {
       return { index: +el.dataset.index, top: r.top - top, bottom: r.bottom - top };
     });
     const first = items.find((i) => i.bottom > headBottom + 1) ?? null;
-    const loadingRow = vp.querySelector('[data-test=loading-row]');
+    const loadingRow = vp.querySelector('[data-test=loading-row], [data-test=status-row][data-status=loading]');
     const lr = loadingRow?.getBoundingClientRect();
     return {
       loaded: +(/^(\d+)/.exec(document.querySelector('[data-test=loaded]').textContent)?.[1] ?? -1),
@@ -173,6 +173,113 @@ async function searchWhileLoading(page) {
   await page.keyboard.press('Escape');
 }
 
+/** The status row (`<tr statusRow>`) as the user sees it. */
+async function statusRow(page) {
+  return page.evaluate(() => {
+    const vp = document.querySelector('cdk-virtual-scroll-viewport');
+    const row = vp.querySelector('[data-test=status-row]');
+    const box = row.querySelector('.dh-status')?.getBoundingClientRect();
+    const v = vp.getBoundingClientRect();
+    return {
+      status: row.dataset.status ?? null,
+      text: row.innerText.replace(/\s+/g, ' ').trim(),
+      height: row.getBoundingClientRect().height,
+      // Middle of the texts relative to the middle of the visible width.
+      off: box ? Math.abs((box.left + box.right) / 2 - (v.left + vp.clientLeft + vp.clientWidth / 2)) : null,
+      boxWidth: box?.width ?? 0,
+      clientWidth: vp.clientWidth,
+      overflow: vp.scrollWidth - vp.clientWidth,
+      spinner: !!row.querySelector('.dh-spinner'),
+      columns: [...vp.querySelectorAll('thead th')].map((th) => +th.getBoundingClientRect().width.toFixed(1)),
+    };
+  });
+}
+
+async function statuses(page) {
+  console.log('\nLoading, no data, error');
+  await page.selectOption('[data-test=infinite-display]', 'table');
+  await page.selectOption('[data-test=delay]', '1500');
+  const restart = async (answer) => {
+    await page.selectOption('[data-test=answer]', answer);
+    await page.click('[data-test=reset-loaded]');
+  };
+  const shot = (name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
+
+  await restart('empty');
+  await page.waitForTimeout(600);
+  let s = await statusRow(page);
+  const columns = s.columns;
+  check('empty list while loading: spinner and text', s.status === 'loading' && s.spinner && s.text === 'Daten werden geladen …', s.text);
+  await shot('loading');
+  await page.waitForTimeout(1500);
+  s = await statusRow(page);
+  check('no data: text and hint', s.status === 'empty' && s.text === 'Keine Daten gefunden! Bitte den Filter allgemeiner gestalten!', s.text);
+  check('centered, large, no change of the columns', s.off < 1.5 && s.height > 150 && same(s.columns, columns), JSON.stringify(s));
+  await shot('empty');
+
+  // A table wider than the viewport: the text stays in the visible part.
+  await page.evaluate(() => {
+    const table = document.querySelector('cdk-virtual-scroll-viewport table');
+    window.ng.getDirectives(table).find((d) => d.resizeColumn).widths.set({ num: 90, name: 150, text: 2500, amount: 130, status: 100 });
+  });
+  await frames(page);
+  await page.evaluate(() => (document.querySelector('cdk-virtual-scroll-viewport').scrollLeft = 700));
+  await frames(page);
+  s = await statusRow(page);
+  check('wide table, scrolled sideways: still centered', s.overflow > 1000 && s.off < 1.5 && s.boxWidth <= s.clientWidth + 1, JSON.stringify(s));
+  await page.evaluate(() => {
+    const table = document.querySelector('cdk-virtual-scroll-viewport table');
+    window.ng.getDirectives(table).find((d) => d.resizeColumn).reset();
+  });
+
+  await page.selectOption('[data-test=delay]', '0');
+  await restart('error');
+  await page.waitForTimeout(400);
+  s = await statusRow(page);
+  check('error: text, message and button', s.status === 'error' && s.text === 'Fehler beim Laden! Der Server antwortet nicht. Erneut versuchen', s.text);
+  await shot('error');
+  await page.selectOption('[data-test=answer]', 'rows');
+  await page.click('.dh-status-retry');
+  await waitLoaded(page, PAGE, 900);
+  s = await statusRow(page);
+  check('"try again" loads and the row is gone', s.status === null && s.height === 0, JSON.stringify(s));
+
+  await page.selectOption('[data-test=answer]', 'error');
+  await toEnd(page);
+  await page.waitForTimeout(400);
+  await toEnd(page);
+  s = await statusRow(page);
+  check('error below the last row: one line', s.status === 'error' && s.height > 0 && s.height < 70, `${s.height}`);
+  await shot('error-more');
+  await page.selectOption('[data-test=answer]', 'rows');
+  await page.selectOption('[data-test=delay]', '1500');
+  await page.click('.dh-status-retry');
+  await page.waitForTimeout(600);
+  s = await statusRow(page);
+  check('loading more below the last row: one line', s.status === 'loading' && s.text === 'Lade weitere Einträge …' && s.height < 70, `${s.text} ${s.height}`);
+  await shot('loading-more');
+
+  await page.selectOption('[data-test=indicator]', 'bar');
+  const bar = () =>
+    page.evaluate(() => {
+      const vp = document.querySelector('cdk-virtual-scroll-viewport');
+      const b = vp.querySelector('.dh-progress')?.getBoundingClientRect();
+      const row = vp.querySelector('[data-test=status-row]').getBoundingClientRect();
+      return { width: b?.width ?? 0, height: b?.height ?? 0, top: b ? b.top - row.top : null, view: vp.clientWidth, spinner: !!vp.querySelector('.dh-spinner') };
+    });
+  await frames(page);
+  let b = await bar();
+  check('progress bar below the last row: full width at the top of the row', !b.spinner && near(b.width, b.view) && near(b.height, 4) && near(b.top, 0), JSON.stringify(b));
+  await shot('bar-more');
+  await restart('rows');
+  await page.waitForTimeout(700);
+  b = await bar();
+  check('progress bar in the empty list: under the text', !b.spinner && near(b.width, 360) && b.top > 72, JSON.stringify(b));
+  await shot('bar');
+}
+const near = (a, b) => Math.abs(a - b) <= 1.5;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
 // E2E_BROWSER=firefox uses Playwright's Firefox build (npx playwright-core install firefox).
 const browser =
   CHANNEL === 'firefox'
@@ -183,7 +290,10 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on(
   'console',
-  (m) => (m.type() === 'error' || m.type() === 'warning') && errors.push(m.text()),
+  (m) => (m.type() === 'error' || m.type() === 'warning') &&
+    // Failed loads are logged on purpose.
+    !m.text().includes('loadMore failed') &&
+    errors.push(m.text()),
 );
 await page.goto(URL);
 await page.waitForSelector('[data-test=view]');
@@ -195,6 +305,7 @@ try {
   await slowServer(page, 'cards');
   await searchWhileLoading(page);
   await fastServer(page);
+  await statuses(page);
 } finally {
   console.log('');
   check('no console errors or warnings', errors.length === 0, errors.slice(0, 3).join(' | '));

@@ -4,6 +4,31 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0.0, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+### Added
+
+- `<tr statusRow>` (`<div statusRow>` in lists) shows loading, no data and errors, in an empty list or
+  below the last row, with a "try again" button. While loading, it shows a spinner or a progress bar
+  (`indicator="bar"`, `[progress]`, or `LOADING_INDICATOR` for all tables). Texts: `[texts]` or `status` in
+  `provideDynamicHeightLabels`; own content: `<ng-template statusTemplate="empty">`.
+- `autoFitColumns()` and `autoFitColumn(key)` fit the columns to their content, like in Excel. `layoutChange`
+  reports it with the reason `autofit`.
+- `[dataLoading]` and `[dataError]` on the viewport for data the app loads itself, and the signal `status`.
+
+### Changed
+
+- A double click on a column border (or Enter on the handle) fits the column to its content. With Shift, it
+  resets the width as before.
+- The layout of a table is stored under exactly its `storageKey`, without the prefix `dh-columns:`. Entries
+  with the prefix are still read and replaced with the next change.
+- `loading`, `aria-busy` and `*loadingRow` also react to `[dataLoading]`.
+- `.dh-viewport` is a CSS size container (`container-type: inline-size`).
+
+### Fixed
+
+- `loadError` kept the old error after `retryLoad()` had succeeded.
+
 ## [0.4.1] - 2026-12-30
 
 ### Fixed

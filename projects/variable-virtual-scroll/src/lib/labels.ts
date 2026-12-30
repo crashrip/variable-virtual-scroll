@@ -1,5 +1,33 @@
 import { InjectionToken, Provider, inject } from '@angular/core';
 
+/** Texts of the status row (`[statusRow]`). */
+export interface StatusTexts {
+  /** While loading, in a list without rows. */
+  loading: string;
+  /** While loading, below the last row. */
+  loadingMore: string;
+  /** No data. */
+  empty: string;
+  /** Second line under `empty`, e.g. what to do about it. */
+  emptyHint: string;
+  /** Loading failed; a function gets the error. */
+  error: string | ((error: unknown) => string);
+  /** Second line under `error`. */
+  errorHint: string | ((error: unknown) => string);
+  /** Button after an error. */
+  retry: string;
+}
+
+export const DEFAULT_STATUS_TEXTS: Readonly<StatusTexts> = {
+  loading: 'Loading…',
+  loadingMore: 'Loading more…',
+  empty: 'No data found',
+  emptyHint: '',
+  error: 'Loading failed',
+  errorHint: '',
+  retry: 'Try again',
+};
+
 /**
  * Texts for screen readers and the search bar. Override them with `provideDynamicHeightLabels`.
  * The texts are read when a header cell or the search bar is created; to switch the language at
@@ -24,6 +52,8 @@ export interface DynamicHeightLabels {
   searchPending: string;
   /** Match counter, e.g. "3 of 57". */
   searchCount: (position: number, total: number) => string;
+  /** Loading, no data, error (`[statusRow]`); missing ones keep their default. */
+  status?: Partial<StatusTexts>;
 }
 
 export const DEFAULT_DYNAMIC_HEIGHT_LABELS: Readonly<DynamicHeightLabels> = {
@@ -56,10 +86,10 @@ export const DYNAMIC_HEIGHT_LABELS = new InjectionToken<DynamicHeightLabels>(
 export function provideDynamicHeightLabels(labels: Partial<DynamicHeightLabels>): Provider {
   return {
     provide: DYNAMIC_HEIGHT_LABELS,
-    useFactory: (): DynamicHeightLabels => ({
-      ...(inject(DYNAMIC_HEIGHT_LABELS, { skipSelf: true, optional: true }) ??
-        DEFAULT_DYNAMIC_HEIGHT_LABELS),
-      ...labels,
-    }),
+    useFactory: (): DynamicHeightLabels => {
+      const parent =
+        inject(DYNAMIC_HEIGHT_LABELS, { skipSelf: true, optional: true }) ?? DEFAULT_DYNAMIC_HEIGHT_LABELS;
+      return { ...parent, ...labels, status: { ...parent.status, ...labels.status } };
+    },
   };
 }

@@ -17,6 +17,15 @@ export const appConfig: ApplicationConfig = {
       searchPending: 'Suche läuft …',
       searchCount: (position, total) =>
         `${position.toLocaleString('de-DE')} von ${total.toLocaleString('de-DE')}`,
+      status: {
+        loading: 'Daten werden geladen …',
+        loadingMore: 'Lade weitere Einträge …',
+        empty: 'Keine Daten gefunden!',
+        emptyHint: 'Bitte den Filter allgemeiner gestalten!',
+        error: 'Fehler beim Laden!',
+        errorHint: (error) => (error instanceof Error ? error.message : ''),
+        retry: 'Erneut versuchen',
+      },
     }),
   ],
 };

@@ -359,7 +359,7 @@ page.on(
   (m) => (m.type() === 'error' || m.type() === 'warning') && errors.push(m.text()),
 );
 await page.goto(URL);
-await page.evaluate(() => localStorage.removeItem('dh-columns:demo-table'));
+await page.evaluate(() => localStorage.removeItem('demo-table'));
 await page.reload();
 await page.waitForSelector('tbody tr[aria-rowindex]');
 await settle(page, 300);

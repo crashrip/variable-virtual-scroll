@@ -43,7 +43,7 @@ class Host {
   readonly table = viewChild.required(ColumnsDirective);
 }
 
-const ENTRY = 'dh-columns:t';
+const ENTRY = 't';
 
 async function create(
   providers: Provider[] = [],
@@ -195,6 +195,21 @@ describe('ColumnsDirective', () => {
     expect(localStorage.getItem(ENTRY)).toBeNull();
     fixture = await create(providers);
     expect(cells(fixture)[0]).toBe('A C');
+  });
+});
+
+describe('webStorage', () => {
+  it('uses exactly the storageKey and takes over entries with the old prefix', () => {
+    localStorage.clear();
+    const storage = webStorage(() => localStorage);
+    localStorage.setItem('dh-columns:my-table', 'old');
+    expect(storage.load('my-table')).toBe('old');
+    storage.save('my-table', 'new');
+    expect({ ...localStorage }).toEqual({ 'my-table': 'new' });
+    expect(storage.load('my-table')).toBe('new');
+    localStorage.setItem('dh-columns:my-table', 'old');
+    storage.remove('my-table');
+    expect(localStorage.length).toBe(0);
   });
 });
 

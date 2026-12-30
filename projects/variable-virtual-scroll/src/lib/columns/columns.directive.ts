@@ -19,6 +19,7 @@ import {
 import { isPlatformBrowser } from '@angular/common';
 import { findDynamicHeight } from '../dynamic-height-registry';
 import { DYNAMIC_HEIGHT_LABELS, DynamicHeightLabels } from '../labels';
+import { limitWidths, naturalColumnWidths } from './auto-fit';
 import { COLUMN_LAYOUT_FORMAT, COLUMN_STORAGE } from './column-storage';
 import {
   ColumnDef,
@@ -41,12 +42,23 @@ import { HeaderCellBehavior } from './header-behavior';
 
 /**
  * Emitted by `ColumnsDirective` (`layoutChange`) after a change by the user or through its API
- * (`reset`, `moveColumn`, `resizeColumn`, `setColumnVisible`, `sortBy`), not after loading or binding a layout.
+ * (`reset`, `moveColumn`, `resizeColumn`, `autoFitColumns`, `setColumnVisible`, `sortBy`), not after loading or binding a layout.
  */
 export interface ColumnsLayoutChange extends ColumnsLayout {
-  reason: 'resize' | 'move' | 'visibility' | 'sort' | 'reset';
-  /** The column that was resized, moved, shown, hidden or sorted (missing for `reset`). */
+  reason: 'resize' | 'autofit' | 'move' | 'visibility' | 'sort' | 'reset';
+  /** The column that was changed (missing for `reset` and for `autofit` of several columns). */
   key?: string;
+}
+
+/** Options of `ColumnsDirective.autoFitColumns`. */
+export interface AutoFitOptions {
+  /** Only these columns. Default: all shown columns that are not `resizable: false`. */
+  keys?: readonly string[];
+  /**
+   * Columns with longer content stop at this width (px) and wrap, unless the table has free room.
+   * Default 600. `maxWidth` in the column definition is never exceeded.
+   */
+  maxWidth?: number;
 }
 
 /** What `ColumnsDirective` needs from a `ColumnRowDirective` (interface to avoid an import cycle). */
@@ -85,6 +97,9 @@ function changesTitle(record: MutationRecord): boolean {
       (node.nodeType === 1 && !/(^|\s)dh-/.test((node as Element).getAttribute('class') ?? '')),
   );
 }
+
+/** Default of `AutoFitOptions.maxWidth`. */
+const AUTO_FIT_MAX_WIDTH = 600;
 
 /** Layout changes are saved this long (ms) after the last one. */
 const SAVE_DELAY_MS = 250;
@@ -392,6 +407,41 @@ export class ColumnsDirective implements OnInit {
     this.widths.set(rest);
     this.applyWidths();
     this.layoutChange.emit({ reason: 'resize', key, ...this.getLayout() });
+  }
+
+  /**
+   * Fits the columns to their content, like in Excel: as wide as the title and the longest cell of
+   * the rows that are rendered now (rows further down are not in the DOM). The widths count as set
+   * by the user, `reset()` goes back.
+   */
+  autoFitColumns(options: AutoFitOptions = {}): void {
+    if (!this.isBrowser) return;
+    const natural = naturalColumnWidths(this.table);
+    const keys = this.orderedHeaders()
+      .map((h) => h.key)
+      .filter((key) => (options.keys ? options.keys.includes(key) : this.defs().get(key)?.resizable !== false));
+    // No width: the table is not visible.
+    if (!keys.length || !keys.every((key) => natural[key] > 0)) return;
+    // The other columns stay as they are.
+    this.freezeWidths();
+    const wanted: Record<string, number> = {};
+    for (const key of keys) wanted[key] = clampWidth(natural[key], this.defs().get(key));
+    const effective = this.effectiveWidths();
+    let others = 0;
+    for (const { key } of this.orderedHeaders()) if (!(key in wanted)) others += effective[key] ?? 0;
+    const available = this.measureAvailableWidth() - others;
+    this.widths.set({ ...this.widths(), ...limitWidths(wanted, options.maxWidth ?? AUTO_FIT_MAX_WIDTH, available) });
+    this.applyWidths();
+    this.layoutChange.emit({
+      reason: 'autofit',
+      ...(keys.length === 1 ? { key: keys[0] } : {}),
+      ...this.getLayout(),
+    });
+  }
+
+  /** Fits one column to its content (double click on its border), see `autoFitColumns`. */
+  autoFitColumn(key: string): void {
+    this.autoFitColumns({ keys: [key] });
   }
 
   /** Shows or hides the column `key`. It keeps its position, width and sorting. */

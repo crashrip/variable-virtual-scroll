@@ -9,10 +9,11 @@ import {
   DYNAMIC_HEIGHT_COLUMNS,
   type DynamicHeightDirective,
   type DynamicHeightMetrics,
+  type LoadingIndicator,
   type SearchHit,
   findHits,
 } from 'variable-virtual-scroll';
-import { DemoState, FakeServer, LazyRows, Row, rowText, searchRows, sortOrder } from './data';
+import { DemoState, FakeServer, LazyRows, Row, type ServerAnswer, rowText, searchRows, sortOrder } from './data';
 import { DemoCards } from './demo-cards';
 import { DemoStatic } from './demo-static';
 import { DemoTable } from './demo-table';
@@ -87,9 +88,13 @@ export class App {
   private readonly server = new FakeServer(SERVER_TOTAL);
   protected readonly delays = [0, 300, 1500];
   protected readonly delay = signal(1500);
+  protected readonly indicator = signal<LoadingIndicator>('spinner');
+  protected readonly answer = signal<ServerAnswer>('rows');
+  /** The server had no rows for the current data set. */
+  private readonly noRows = signal(false);
   protected readonly infiniteDisplay = signal<'table' | 'cards'>('table');
   protected readonly loaded = signal<Row[]>([]);
-  protected readonly hasMore = computed(() => this.loaded().length < SERVER_TOTAL);
+  protected readonly hasMore = computed(() => !this.noRows() && this.loaded().length < SERVER_TOTAL);
   private loaderGeneration = 0;
   /**
    * A new function per data set: after "Neu laden" the library drops a call of the old one that
@@ -128,17 +133,24 @@ export class App {
     this.table()?.columnState().reset();
   }
 
+  protected autoFitColumns(): void {
+    this.table()?.columnState().autoFitColumns();
+  }
+
   protected resetLoaded(): void {
     this.loaded.set([]);
+    this.noRows.set(false);
     this.loadMore.set(this.createLoader());
   }
 
   private createLoader(): () => Promise<void> {
     const generation = ++this.loaderGeneration;
     return () =>
-      this.server.fetch(this.loaded().length, PAGE_SIZE, this.delay()).then((rows) => {
+      this.server.fetch(this.loaded().length, PAGE_SIZE, this.delay(), this.answer()).then((rows) => {
         // Rows of a data set that was reset meanwhile are dropped.
-        if (generation === this.loaderGeneration) this.loaded.update((list) => [...list, ...rows]);
+        if (generation !== this.loaderGeneration) return;
+        this.loaded.update((list) => [...list, ...rows]);
+        if (!rows.length) this.noRows.set(true);
       });
   }
 

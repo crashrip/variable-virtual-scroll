@@ -57,6 +57,8 @@ export class LoadMoreController {
   private settled = false;
   private retryAt = 0;
   private failures = 0;
+  /** An error was reported and no load has succeeded since (also after `retry()`). */
+  private failed = false;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
   private subscription: { unsubscribe(): void } | null = null;
@@ -154,8 +156,9 @@ export class LoadMoreController {
         }, delay);
         return;
       }
-      if (this.failures) {
-        this.failures = 0;
+      this.failures = 0;
+      if (this.failed) {
+        this.failed = false;
         this.hooks.onError?.(null);
       }
       this.clearGrace();
@@ -204,6 +207,7 @@ export class LoadMoreController {
 
   private reportError(error: unknown): void {
     console.error('dynamicHeight: loadMore failed', error);
+    this.failed = true;
     this.hooks.onError?.(error);
   }
 

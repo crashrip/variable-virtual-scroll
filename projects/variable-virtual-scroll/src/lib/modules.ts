@@ -3,6 +3,7 @@ import { ColumnCellDirective, ColumnRowDirective } from './columns/column-row.di
 import { ColumnsDirective } from './columns/columns.directive';
 import { DynamicHeightDirective } from './dynamic-height.directive';
 import { LoadingRowDirective } from './loading-row.directive';
+import { StatusRowComponent, StatusTemplateDirective } from './status-row.component';
 import { ScrollSearchBar } from './search/scroll-search-bar.component';
 import { ScrollSearchDirective } from './search/scroll-search.directive';
 import { SearchHighlightDirective } from './search/search-highlight.directive';
@@ -15,10 +16,10 @@ import { VirtualForObserver } from './virtual-for-observer.directive';
  * use either.
  */
 
-/** `[dynamicHeight]`, the `*cdkVirtualFor` observer and `*loadingRow`, for an `@NgModule`. */
+/** `[dynamicHeight]`, the `*cdkVirtualFor` observer, `[statusRow]` and `*loadingRow`, for an `@NgModule`. */
 @NgModule({
-  imports: [DynamicHeightDirective, VirtualForObserver, LoadingRowDirective],
-  exports: [DynamicHeightDirective, VirtualForObserver, LoadingRowDirective],
+  imports: [DynamicHeightDirective, VirtualForObserver, LoadingRowDirective, StatusRowComponent, StatusTemplateDirective],
+  exports: [DynamicHeightDirective, VirtualForObserver, LoadingRowDirective, StatusRowComponent, StatusTemplateDirective],
 })
 export class DynamicHeightModule {}
 

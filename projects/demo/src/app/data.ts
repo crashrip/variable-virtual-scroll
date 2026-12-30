@@ -174,10 +174,18 @@ export async function searchRows(
 }
 
 /** Simulated server for the "load on demand" view: pages of rows after a delay. */
+export type ServerAnswer = 'rows' | 'empty' | 'error';
+
 export class FakeServer {
   constructor(readonly total: number) {}
 
-  fetch(offset: number, count: number, delayMs: number): Promise<Row[]> {
+  fetch(offset: number, count: number, delayMs: number, answer: ServerAnswer = 'rows'): Promise<Row[]> {
+    if (answer === 'error') {
+      return new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Der Server antwortet nicht.')), delayMs),
+      );
+    }
+    if (answer === 'empty') return new Promise((resolve) => setTimeout(() => resolve([]), delayMs));
     const rows: Row[] = [];
     for (let id = offset; id < Math.min(this.total, offset + count); id++) rows.push(createRow(id));
     return new Promise((resolve) => setTimeout(() => resolve(rows), delayMs));

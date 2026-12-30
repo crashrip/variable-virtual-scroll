@@ -60,7 +60,7 @@ export class AppTable { /* … */ }
 
 Important:
 
-1. **Import `DYNAMIC_HEIGHT` in the component whose template contains `*cdkVirtualFor`.** It contains the viewport directive `dynamicHeight`, `VirtualForObserver` and `*loadingRow` (see [Load more](#load-more)). `VirtualForObserver` attaches itself to every `*cdkVirtualFor` and reads the rendered views directly. If it is missing, a warning appears in the console in dev mode.
+1. **Import `DYNAMIC_HEIGHT` in the component whose template contains `*cdkVirtualFor`.** It contains the viewport directive `dynamicHeight`, `VirtualForObserver`, `statusRow` (see [Loading, no data, error](#loading-no-data-error)) and `*loadingRow`. `VirtualForObserver` attaches itself to every `*cdkVirtualFor` and reads the rendered views directly. If it is missing, a warning appears in the console in dev mode.
 2. The same rule as for `cdkVirtualFor` itself applies: `*cdkVirtualFor` must be **inside** the viewport in the template. Where the row templates are declared does not matter.
 3. The viewport needs a fixed height (CSS), as usual with the CDK.
 
@@ -186,7 +186,8 @@ export class AppTable {
 | Action | Mouse | Keyboard |
 |---|---|---|
 | Change width | drag the divider between two header cells (cursor `↔`, the grip area sits centered on the border) | focus the handle, `←`/`→` (±10 px), with `Shift` ±50 px |
-| Reset width | double-click the border | focus the handle, `Enter` |
+| Fit width to the content | double-click the border | focus the handle, `Enter` |
+| Reset width | `Shift` + double-click the border | focus the handle, `Shift+Enter` |
 | Move column | drag the header cell: grip symbol ⠿ on the right if there is room, cursor "move" next to the title, "grabbing" while dragging; the drop line shows the target, `Esc` cancels | focus the header cell, `Alt` + `←`/`→` |
 | Sort (sortable columns) | click the header cell (over the title and the arrow, the pointer cursor and the sort arrow appear): ascending ▲ → descending ▼ → unsorted. A click after a drag does not sort. | focus the header cell, `Enter` or `Space` |
 
@@ -238,15 +239,29 @@ readonly rows = computed(() => sortRows(this.allRows(), this.sort()));
 |---|---|---|
 | `columns` | `ColumnDef[]` | Optional. `key`, `width`, `minWidth` (default 40), `maxWidth`, `resizable` and `reorderable` (default `true`), `sortable` (default: value of the `sortable` attribute), `visible` (default `true`). Without definitions the header order applies and the widths come from CSS. |
 | `sortable` | `boolean` | All columns sortable, unless they have `sortable: false`. Default `false`. |
-| `storageKey` | `string` | Stores order, widths and visibility in `localStorage` under `dh-columns:<key>` once the user changed something, and loads them on start (see [Stored layout](#stored-layout)). Without changes (for example after `reset()`) nothing is stored and the definitions apply. |
+| `storageKey` | `string` | Stores order, widths and visibility in `localStorage` under exactly this key (no prefix; it must not be used for anything else) once the user changed something, and loads them on start (see [Stored layout](#stored-layout)). Without changes (for example after `reset()`) nothing is stored and the definitions apply. |
 | `[(order)]` | `string[]` | Two-way binding of the order. Unknown keys are ignored, missing ones appended. |
 | `[(widths)]` | `Record<string, number>` | Two-way binding of the widths the user set (px, border box). They take precedence over `columns[].width`. |
 | `[(visibility)]` | `Record<string, boolean>` | Two-way binding of the columns the user showed or hid. Takes precedence over `columns[].visible`. |
 | `[(sort)]` | `ColumnSort \| null` | Two-way binding of the sort: `{ key, direction: 'asc' \| 'desc' }` or `null`. |
 | `defaultSort` | `ColumnSort \| null` | Sorting at the start and after `reset()`. Default: unsorted. |
-| `(layoutChange)` | `ColumnsLayoutChange` | After every change by the user or through the API (`reset`, `moveColumn`, `resizeColumn`, `setColumnVisible`, `sortBy`), not after loading or binding: `{ reason: 'resize' \| 'move' \| 'visibility' \| 'sort' \| 'reset', key?, order, widths, visibility, sort }`. |
+| `(layoutChange)` | `ColumnsLayoutChange` | After every change by the user or through the API (`reset`, `moveColumn`, `resizeColumn`, `setColumnVisible`, `sortBy`), not after loading or binding: `{ reason: 'resize' \| 'autofit' \| 'move' \| 'visibility' \| 'sort' \| 'reset', key?, order, widths, visibility, sort }`. |
 
-API (`exportAs: 'columns'` or `viewChild(ColumnsDirective)`): `reset()` (order, widths and visibility back to the definitions, sorting back to `defaultSort`; deletes the stored layout), `getLayout()`, `moveColumn(key, index)`, `resizeColumn(key, px)`, `resetColumnWidth(key)`, `setColumnVisible(key, visible)`, `isColumnVisible(key)`, `visibleColumns()`, `sortBy(key, direction)` (`sortBy(null)` clears the sort), `isSortable(key)`.
+API (`exportAs: 'columns'` or `viewChild(ColumnsDirective)`): `reset()` (order, widths and visibility back to the definitions, sorting back to `defaultSort`; deletes the stored layout), `getLayout()`, `moveColumn(key, index)`, `resizeColumn(key, px)`, `resetColumnWidth(key)`, `autoFitColumns({ keys?, maxWidth? })` and `autoFitColumn(key)` (see [Fit to content](#fit-to-content)), `setColumnVisible(key, visible)`, `isColumnVisible(key)`, `visibleColumns()`, `sortBy(key, direction)` (`sortBy(null)` clears the sort), `isSortable(key)`.
+
+#### Fit to content
+
+`autoFitColumns()` makes every column as wide as its title and its longest cell, like in Excel; a double click on a border does it for one column.
+
+```html
+<table #cols="columns" …>
+<button (click)="cols.autoFitColumns()">Fit columns</button>
+<button (click)="cols.reset()">Reset</button>
+```
+
+- Only the **rendered rows** count, because the others are not in the DOM. Further down there can be longer content, which wraps; fit again there if needed.
+- Long text stops at `maxWidth` (default 600 px) and wraps. If the table has free room, these columns get it. `maxWidth` and `minWidth` of the definition always apply, and columns with `resizable: false` stay as they are.
+- The widths are stored like widths set by hand. `reset()` or `resetColumnWidth(key)` goes back.
 
 #### Stored layout
 
@@ -305,7 +320,7 @@ If not all data is there from the start, the library calls a function as soon as
   <table>
     <tbody>
       <tr *cdkVirtualFor="let row of rows()">…</tr>
-      <tr *loadingRow class="loading"><td colspan="5">Loading more …</td></tr>
+      <tr statusRow></tr> <!-- loading, no data, error -->
     </tbody>
   </table>
 </cdk-virtual-scroll-viewport>
@@ -328,7 +343,37 @@ readonly loadMore = () =>
 - Set **`hasMore`** to `false` when everything is loaded.
 - **The position stays:** when the list grows, the visible item stays in place. There is no jump to the new end, even if the user was at the very bottom.
 - **Loading row `*loadingRow`:** put it after the `*cdkVirtualFor` in the same container (`<tr>`, `<li>`, `<div>`). It appears only when loading takes longer than `loadingIndicatorDelay` (default 300 ms) **and** the end of the list is rendered. Its height counts toward the scroll height automatically. A fast server therefore never shows it.
+- For your own markup without texts and error handling. Use either `*loadingRow` or `statusRow` (next section).
 - While loading, the viewport has `aria-busy="true"`. The state is also available as the `loading` signal on the directive.
+
+## Loading, no data, error
+
+`<tr statusRow></tr>` shows what is going on: in an empty list large and centered, below existing rows as one line with a spinner or progress bar. Put it right after `*cdkVirtualFor` in the same container, in lists as `<div statusRow></div>` or `<li statusRow></li>`. It needs `dynamic-height.css`.
+
+```html
+<cdk-virtual-scroll-viewport dynamicHeight [dataLoading]="loading()" [dataError]="error()">
+  <table>
+    <tbody>
+      <tr *cdkVirtualFor="let row of rows()">…</tr>
+      <tr statusRow [retry]="reload" [texts]="{ empty: 'No customers', emptyHint: 'Try a wider filter.' }"></tr>
+    </tbody>
+  </table>
+</cdk-virtual-scroll-viewport>
+```
+
+| Status | When |
+|---|---|
+| `loading` | `loadMore` is running or `[dataLoading]` is `true`, for longer than `loadingIndicatorDelay` (300 ms) |
+| `error` | `loadMore` failed or `[dataError]` is set |
+| `empty` | No rows, nothing is loading, and `loadMore` has nothing left (`hasMore` is `false` or there is no `loadMore`) |
+
+- **With `loadMore`**, everything comes by itself; set `hasMore` to `false` when the server has no rows. **If the app loads the data itself**, bind `[dataLoading]` (otherwise "no data" shows until the data is there) and `[dataError]`. `loadMore` is not called while `dataLoading` is `true`.
+- **Texts for all tables:** `provideDynamicHeightLabels({ status: { loading, loadingMore, empty, emptyHint, error, errorHint, retry } })`, any subset. **For one table:** `[texts]`, also for switching the language at runtime. `error` and `errorHint` can be functions that get the error: `error: (e) => …`.
+- **Spinner or progress bar:** `<tr statusRow indicator="bar">`; `spinner` is the default, `none` shows only the text. For all tables: `{ provide: LOADING_INDICATOR, useValue: 'bar' }`. If the progress is known, bind it in percent with `[progress]="40"`; without it, the bar just moves.
+- **"Try again" button:** after an error of `loadMore` it calls `retryLoad()`. For `dataError` it appears if you bind a function to `[retry]` (called without `this`: use an arrow function).
+- **Own content** per status: `<tr statusRow><ng-template statusTemplate="empty" let-text let-hint="hint">…</ng-template></tr>`. Also available: `empty` (no rows at all), `error` and `retry`.
+- **Styling:** `--dh-status-color`, `--dh-accent` (spinner and bar), `--dh-progress-height` (default `4px`) and the classes `.dh-status`, `.dh-status-text`, `.dh-status-hint`, `.dh-status-retry`, `.dh-spinner`, `.dh-progress`; `.dh-status-empty` on the row in an empty list.
+- The row spans the shown columns or the header cells; `[colspan]` sets another number. The status is also available as the signal `status` on the viewport directive.
 
 ## Search
 
@@ -440,7 +485,9 @@ Texts that only screen readers hear sit in elements with the class `.dh-visually
 | `loadMore` | `null` | Function that loads more data, see [Load more](#load-more). |
 | `loadMoreThreshold` | `20` | Load more when the end of the rendered range is at most this many items before the end of the data. |
 | `hasMore` | `true` | `false`: everything is loaded, `loadMore` is no longer called. |
-| `loadingIndicatorDelay` | `300` | After this many ms of loading, `*loadingRow` appears. |
+| `loadingIndicatorDelay` | `300` | After this many ms of loading, `statusRow` or `*loadingRow` shows it. |
+| `dataLoading` | `false` | The app itself is loading the data. |
+| `dataError` | `null` | Error of the app's own loading. |
 
 `(scrolledIndexChange)` on the viewport emits the first visible item (below the sticky header).
 
@@ -457,7 +504,7 @@ Texts that only screen readers hear sit in elements with the class `.dh-visually
 | `getOffsetOfIndex(index)` | Logical offset of an item. |
 | `getMetrics()` | State for debugging: rendered range, measured items, estimate, logical and physical height, compression ratio. |
 
-Signals: `loading` (a `loadMore` call is running), `loadingRowVisible` (the loading row is shown), `loadError` (error of the last failed `loadMore` call, otherwise `null`).
+Signals: `status` (`'loading'`, `'empty'`, `'error'` or `null`, see [Loading, no data, error](#loading-no-data-error)), `loading` (a `loadMore` call is running or `dataLoading` is set), `loadingRowVisible` (the loading row is shown), `loadError` (error of the last failed `loadMore` call, otherwise `null`).
 
 ## Notes and limits
 

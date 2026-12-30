@@ -58,6 +58,22 @@
         <option value="cards" [selected]="infiniteDisplay() === 'cards'">Karten</option>
       </select>
     </label>
+    <label>
+      Antwort
+      <select autocomplete="off" (change)="answer.set($any($event.target).value)" data-test="answer">
+        <option value="rows">Daten</option>
+        <option value="empty">Keine Daten</option>
+        <option value="error">Fehler</option>
+      </select>
+    </label>
+    <label>
+      Ladeanzeige
+      <select autocomplete="off" (change)="indicator.set($any($event.target).value)" data-test="indicator">
+        <option value="spinner">Ladekringel</option>
+        <option value="bar">Progressbar</option>
+        <option value="none">Nur Text</option>
+      </select>
+    </label>
     <span data-test="loaded">{{ loaded().length }} / 2000 geladen</span>
     <button (click)="resetLoaded()" data-test="reset-loaded">Neu laden</button>
   }
@@ -83,6 +99,7 @@
     <button (click)="reverse()" data-test="reverse">Reverse order</button>
   }
   @if (view() === 'table') {
+    <button (click)="autoFitColumns()" data-test="autofit-columns">Spalten optimieren</button>
     <button (click)="resetColumns()" data-test="reset-columns">Reset columns</button>
   }
 </header>
@@ -155,6 +172,7 @@
         [searchHits]="loadedHits()"
         [loadMore]="loadMore()"
         [hasMore]="hasMore()"
+        [indicator]="indicator()"
         (firstVisibleIndexChange)="firstVisible.set($event)"
       />
     } @else {

@@ -12,6 +12,7 @@ import { LoadingRowDirective } from './lib/loading-row.directive';
 import { ScrollSearchBar } from './lib/search/scroll-search-bar.component';
 import { ScrollSearchDirective } from './lib/search/scroll-search.directive';
 import { SearchHighlightDirective } from './lib/search/search-highlight.directive';
+import { LOADING_INDICATOR, StatusRowComponent, StatusTemplateDirective } from './lib/status-row.component';
 import { VirtualForObserver } from './lib/virtual-for-observer.directive';
 
 // ------------------------------------------------------------------ virtual scrolling
@@ -22,21 +23,32 @@ export {
   type DynamicHeightScrollOptions,
 } from './lib/dynamic-height-strategy';
 export { type LoadMoreFn } from './lib/load-more';
-export { DynamicHeightDirective, LoadingRowDirective, VirtualForObserver };
+export { type ListStatus } from './lib/dynamic-height-registry';
+export { type LoadingIndicator, type StatusTemplateContext } from './lib/status-row.component';
+export { LOADING_INDICATOR };
+export { DynamicHeightDirective, LoadingRowDirective, StatusRowComponent, StatusTemplateDirective, VirtualForObserver };
 
 /**
  * Everything needed in a template: import it in the component that contains the viewport
  * and `*cdkVirtualFor` (together with `ScrollingModule`).
  */
-export const DYNAMIC_HEIGHT = [DynamicHeightDirective, VirtualForObserver, LoadingRowDirective] as const;
+export const DYNAMIC_HEIGHT = [
+  DynamicHeightDirective,
+  VirtualForObserver,
+  LoadingRowDirective,
+  StatusRowComponent,
+  StatusTemplateDirective,
+] as const;
 
 // ------------------------------------------------------------------ texts
 
 export {
   DEFAULT_DYNAMIC_HEIGHT_LABELS,
+  DEFAULT_STATUS_TEXTS,
   DYNAMIC_HEIGHT_LABELS,
   provideDynamicHeightLabels,
   type DynamicHeightLabels,
+  type StatusTexts,
 } from './lib/labels';
 
 // ------------------------------------------------------------------ columns
@@ -61,7 +73,7 @@ export {
   webStorage,
   type ColumnStorage,
 } from './lib/columns/column-storage';
-export { type ColumnsLayoutChange } from './lib/columns/columns.directive';
+export { type AutoFitOptions, type ColumnsLayoutChange } from './lib/columns/columns.directive';
 export { type ColumnCellContext } from './lib/columns/column-row.directive';
 export { ColumnsDirective, ColumnRowDirective, ColumnCellDirective };
 

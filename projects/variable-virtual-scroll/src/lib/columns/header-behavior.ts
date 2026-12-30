@@ -28,7 +28,7 @@ const SHOWN_WIDTH = '--dh-col-shown-width';
 
 /**
  * Pointer and keyboard behavior of one header cell, created by `ColumnsDirective.attachHeader`:
- * - a resize handle on the right edge (drag, double click or Enter = reset, arrow keys) and a zone on
+ * - a resize handle on the right edge (drag, double click or Enter = fit to the content, with Shift = reset, arrow keys) and a zone on
  *   the left edge that resizes the column before it, so the grip area sits centered on the
  *   column border,
  * - dragging the cell to another column position (with ghost and drop line, Escape cancels,
@@ -79,7 +79,7 @@ export class HeaderCellBehavior {
       this.listen(handle, 'dblclick', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        columns.resetColumnWidth(key);
+        this.fitOrReset(key, e as MouseEvent);
       });
       this.listen(handle, 'keydown', (e) => this.resizeByKey(e as KeyboardEvent));
       // A click on the handle must not reach the header (e.g. sorting).
@@ -99,7 +99,7 @@ export class HeaderCellBehavior {
     this.listen(edge, 'dblclick', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (this.previousKey) columns.resetColumnWidth(this.previousKey);
+      if (this.previousKey) this.fitOrReset(this.previousKey, e as MouseEvent);
     });
     this.listen(edge, 'click', (e) => e.stopPropagation());
 
@@ -442,12 +442,18 @@ export class HeaderCellBehavior {
     this.gesture = () => end(false);
   }
 
+  /** Like in Excel, a double click on the border fits the column; with Shift: the defined width. */
+  private fitOrReset(key: string, e: MouseEvent | KeyboardEvent): void {
+    if (e.shiftKey) this.columns.resetColumnWidth(key);
+    else this.columns.autoFitColumn(key);
+  }
+
   private resizeByKey(e: KeyboardEvent): void {
     if (e.key === 'Enter') {
-      // Like a double click: back to the defined width.
+      // Like a double click.
       e.preventDefault();
       e.stopPropagation();
-      this.columns.resetColumnWidth(this.key);
+      this.fitOrReset(this.key, e);
       return;
     }
     const dir = arrowDirection(e);

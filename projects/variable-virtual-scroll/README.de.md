@@ -44,7 +44,7 @@ export class AppTable { /* … */ }
 
 Wichtig:
 
-1. **`DYNAMIC_HEIGHT` gehört in die Komponente, deren Template `*cdkVirtualFor` enthält.** Es besteht aus der Viewport-Direktive `dynamicHeight`, aus `VirtualForObserver` und aus `*loadingRow` (siehe [Nachladen](#nachladen)). Letzterer hängt sich automatisch an jedes `*cdkVirtualFor` und liest die gerenderten Views direkt aus. Wird er vergessen, erscheint im Dev-Modus eine Warnung in der Konsole.
+1. **`DYNAMIC_HEIGHT` gehört in die Komponente, deren Template `*cdkVirtualFor` enthält.** Es besteht aus der Viewport-Direktive `dynamicHeight`, aus `VirtualForObserver`, aus `statusRow` (siehe [Laden, keine Daten, Fehler](#laden-keine-daten-fehler)) und aus `*loadingRow`. `VirtualForObserver` hängt sich automatisch an jedes `*cdkVirtualFor` und liest die gerenderten Views direkt aus. Wird er vergessen, erscheint im Dev-Modus eine Warnung in der Konsole.
 2. Es gilt dieselbe Regel wie für `cdkVirtualFor` selbst: `*cdkVirtualFor` muss im Template **innerhalb** des Viewports stehen. Wo die Zeilen-Templates deklariert sind, spielt keine Rolle.
 3. Der Viewport braucht eine feste Höhe (CSS), wie beim CDK üblich.
 
@@ -176,7 +176,8 @@ export class AppTable {
 | Aktion | Maus | Tastatur |
 |---|---|---|
 | Breite ändern | Trennstrich zwischen zwei Kopfzellen ziehen (Cursor `↔`, die Greiffläche liegt mittig auf der Grenze) | Handle fokussieren, `←`/`→` (±10 px), mit `Shift` ±50 px |
-| Breite zurücksetzen | Doppelklick auf den Rand | Handle fokussieren, `Enter` |
+| Breite an den Inhalt anpassen | Doppelklick auf den Rand | Handle fokussieren, `Enter` |
+| Breite zurücksetzen | `Umschalt` + Doppelklick auf den Rand | Handle fokussieren, `Umschalt+Enter` |
 | Spalte verschieben | Kopfzelle ziehen: Griff-Symbol ⠿ rechts, falls Platz ist, Cursor „Verschieben“ neben dem Titel, beim Ziehen „greifende Hand“; die Drop-Linie zeigt das Ziel, `Esc` bricht ab | Kopfzelle fokussieren, `Alt` + `←`/`→` |
 | Sortieren (sortierbare Spalten) | Klick auf die Kopfzelle (über Titel und Pfeil erscheinen Zeigehand und Sortierpfeil): aufsteigend ▲ → absteigend ▼ → unsortiert. Ein Klick nach dem Ziehen sortiert nicht. | Kopfzelle fokussieren, `Enter` oder `Leertaste` |
 
@@ -228,15 +229,29 @@ readonly rows = computed(() => sortRows(this.allRows(), this.sort()));
 |---|---|---|
 | `columns` | `ColumnDef[]` | Optional. `key`, `width`, `minWidth` (Default 40), `maxWidth`, `resizable` und `reorderable` (Default `true`), `sortable` (Default: Wert des Attributs `sortable`), `visible` (Default `true`). Ohne Definitionen gilt die Reihenfolge der Kopfzeile, und die Breiten kommen aus dem CSS. |
 | `sortable` | `boolean` | Alle Spalten sortierbar, außer sie haben `sortable: false`. Default `false`. |
-| `storageKey` | `string` | Speichert Reihenfolge, Breiten und Sichtbarkeit in `localStorage` unter `dh-columns:<key>`, sobald der Nutzer etwas geändert hat, und lädt sie beim Start (siehe [Gespeicherter Stand](#gespeicherter-stand)). Ohne Änderungen (z. B. nach `reset()`) wird nichts gespeichert, dann gelten die Definitionen. |
+| `storageKey` | `string` | Speichert Reihenfolge, Breiten und Sichtbarkeit in `localStorage` unter genau diesem Key (ohne Präfix; er darf für nichts anderes verwendet werden), sobald der Nutzer etwas geändert hat, und lädt sie beim Start (siehe [Gespeicherter Stand](#gespeicherter-stand)). Ohne Änderungen (z. B. nach `reset()`) wird nichts gespeichert, dann gelten die Definitionen. |
 | `[(order)]` | `string[]` | Two-Way-Binding der Reihenfolge. Unbekannte Keys werden ignoriert, fehlende hinten angehängt. |
 | `[(widths)]` | `Record<string, number>` | Two-Way-Binding der vom Nutzer gesetzten Breiten (px, Border-Box). Sie haben Vorrang vor `columns[].width`. |
 | `[(visibility)]` | `Record<string, boolean>` | Two-Way-Binding der vom Nutzer ein- oder ausgeblendeten Spalten. Hat Vorrang vor `columns[].visible`. |
 | `[(sort)]` | `ColumnSort \| null` | Two-Way-Binding der Sortierung: `{ key, direction: 'asc' \| 'desc' }` oder `null`. |
 | `defaultSort` | `ColumnSort \| null` | Sortierung beim Start und nach `reset()`. Default: unsortiert. |
-| `(layoutChange)` | `ColumnsLayoutChange` | Nach jeder Änderung durch den Nutzer oder über die API (`reset`, `moveColumn`, `resizeColumn`, `setColumnVisible`, `sortBy`), nicht nach dem Laden oder Binden: `{ reason: 'resize' \| 'move' \| 'visibility' \| 'sort' \| 'reset', key?, order, widths, visibility, sort }`. |
+| `(layoutChange)` | `ColumnsLayoutChange` | Nach jeder Änderung durch den Nutzer oder über die API (`reset`, `moveColumn`, `resizeColumn`, `setColumnVisible`, `sortBy`), nicht nach dem Laden oder Binden: `{ reason: 'resize' \| 'autofit' \| 'move' \| 'visibility' \| 'sort' \| 'reset', key?, order, widths, visibility, sort }`. |
 
-API (`exportAs: 'columns'` oder `viewChild(ColumnsDirective)`): `reset()` (Reihenfolge, Breiten und Sichtbarkeit zurück zu den Definitionen, Sortierung zurück zu `defaultSort`; löscht den gespeicherten Stand), `getLayout()`, `moveColumn(key, index)`, `resizeColumn(key, px)`, `resetColumnWidth(key)`, `setColumnVisible(key, visible)`, `isColumnVisible(key)`, `visibleColumns()`, `sortBy(key, direction)` (`sortBy(null)` hebt die Sortierung auf), `isSortable(key)`.
+API (`exportAs: 'columns'` oder `viewChild(ColumnsDirective)`): `reset()` (Reihenfolge, Breiten und Sichtbarkeit zurück zu den Definitionen, Sortierung zurück zu `defaultSort`; löscht den gespeicherten Stand), `getLayout()`, `moveColumn(key, index)`, `resizeColumn(key, px)`, `resetColumnWidth(key)`, `autoFitColumns({ keys?, maxWidth? })` und `autoFitColumn(key)` (siehe [An den Inhalt anpassen](#an-den-inhalt-anpassen)), `setColumnVisible(key, visible)`, `isColumnVisible(key)`, `visibleColumns()`, `sortBy(key, direction)` (`sortBy(null)` hebt die Sortierung auf), `isSortable(key)`.
+
+#### An den Inhalt anpassen
+
+`autoFitColumns()` macht jede Spalte so breit wie ihren Titel und ihre längste Zelle, wie in Excel; ein Doppelklick auf den Rand macht das für eine Spalte.
+
+```html
+<table #cols="columns" …>
+<button (click)="cols.autoFitColumns()">Spalten optimieren</button>
+<button (click)="cols.reset()">Zurücksetzen</button>
+```
+
+- Es zählen nur die **gerenderten Zeilen**, weil die anderen nicht im DOM sind. Weiter unten kann längerer Inhalt stehen, der dann umbricht; dort bei Bedarf noch einmal anpassen.
+- Lange Texte enden bei `maxWidth` (Default 600 px) und brechen um. Hat die Tabelle noch Platz, bekommen ihn diese Spalten. `maxWidth` und `minWidth` der Definition gelten immer, und Spalten mit `resizable: false` bleiben, wie sie sind.
+- Die Breiten werden wie von Hand gesetzte gespeichert. Zurück geht es mit `reset()` oder `resetColumnWidth(key)`.
 
 #### Gespeicherter Stand
 
@@ -295,7 +310,7 @@ Sind nicht alle Daten von Anfang an da, ruft die Library eine Funktion auf, soba
   <table>
     <tbody>
       <tr *cdkVirtualFor="let row of rows()">…</tr>
-      <tr *loadingRow class="loading"><td colspan="5">Lade weitere Einträge …</td></tr>
+      <tr statusRow></tr> <!-- Laden, keine Daten, Fehler -->
     </tbody>
   </table>
 </cdk-virtual-scroll-viewport>
@@ -317,8 +332,37 @@ readonly loadMore = () =>
 - **Neuer Datenstand:** Beginnen die Daten von vorn (Filter, Suche, Neu laden), eine neue `loadMore`-Funktion übergeben. Das Ergebnis eines noch laufenden Aufrufs der alten Funktion ignoriert die Library dann. Dein Callback sollte Zeilen eines alten Datenstands trotzdem verwerfen, denn ein Promise lässt sich nicht abbrechen.
 - **`hasMore`** auf `false` setzen, wenn alles geladen ist.
 - **Position bleibt stehen:** Wächst die Liste, bleibt der sichtbare Eintrag an seiner Stelle. Es gibt keinen Sprung ans neue Ende, auch wenn der Nutzer ganz unten war.
-- **Lade-Zeile `*loadingRow`:** wird hinter das `*cdkVirtualFor` in denselben Container gestellt (`<tr>`, `<li>`, `<div>`). Sie erscheint nur, wenn das Laden länger als `loadingIndicatorDelay` (Default 300 ms) dauert **und** das Listenende gerendert ist. Ihre Höhe zählt automatisch zur Scrollhöhe. Ein schneller Server zeigt sie also nie.
+- **Lade-Zeile `*loadingRow`:** wird hinter das `*cdkVirtualFor` in denselben Container gestellt (`<tr>`, `<li>`, `<div>`). Sie erscheint nur, wenn das Laden länger als `loadingIndicatorDelay` (Default 300 ms) dauert **und** das Listenende gerendert ist. Ihre Höhe zählt automatisch zur Scrollhöhe. Ein schneller Server zeigt sie also nie. Gedacht für eigenes Markup ohne Texte und Fehlerbehandlung. Entweder `*loadingRow` oder `statusRow` (nächster Abschnitt) verwenden.
 - Während des Ladens setzt der Viewport `aria-busy="true"`. Als Signal steht der Zustand über `loading` an der Direktive bereit.
+
+## Laden, keine Daten, Fehler
+
+`<tr statusRow></tr>` zeigt, was gerade los ist: in einer leeren Liste groß und mittig, unter vorhandenen Zeilen als eine Zeile mit Ladekringel oder Progressbar. Sie steht direkt nach `*cdkVirtualFor` im selben Container, in Listen als `<div statusRow></div>` oder `<li statusRow></li>`. Nötig ist `dynamic-height.css`.
+
+```html
+<cdk-virtual-scroll-viewport dynamicHeight [dataLoading]="loading()" [dataError]="error()">
+  <table>
+    <tbody>
+      <tr *cdkVirtualFor="let row of rows()">…</tr>
+      <tr statusRow [retry]="reload" [texts]="{ empty: 'Keine Kunden', emptyHint: 'Bitte den Filter allgemeiner gestalten.' }"></tr>
+    </tbody>
+  </table>
+</cdk-virtual-scroll-viewport>
+```
+
+| Status | Wann |
+|---|---|
+| `loading` | `loadMore` läuft oder `[dataLoading]` ist `true`, länger als `loadingIndicatorDelay` (300 ms) |
+| `error` | `loadMore` ist fehlgeschlagen oder `[dataError]` ist gesetzt |
+| `empty` | Keine Zeilen, nichts lädt, und `loadMore` hat nichts mehr (`hasMore` ist `false` oder es gibt kein `loadMore`) |
+
+- **Mit `loadMore`** geht alles von selbst; hat der Server keine Zeilen, `hasMore` auf `false` setzen. **Lädt die App die Daten selbst**, `[dataLoading]` binden (sonst steht „keine Daten“ da, bis sie ankommen) und `[dataError]`. Solange `dataLoading` `true` ist, wird `loadMore` nicht aufgerufen.
+- **Texte für alle Tabellen:** `provideDynamicHeightLabels({ status: { loading, loadingMore, empty, emptyHint, error, errorHint, retry } })`, beliebige Teilmenge. **Für eine Tabelle:** `[texts]`, auch um die Sprache zur Laufzeit zu wechseln. `error` und `errorHint` dürfen Funktionen sein, die den Fehler bekommen: `error: (e) => …`.
+- **Ladekringel oder Progressbar:** `<tr statusRow indicator="bar">`; Standard ist `spinner`, `none` zeigt nur den Text. Für alle Tabellen: `{ provide: LOADING_INDICATOR, useValue: 'bar' }`. Ist der Fortschritt bekannt, in Prozent binden: `[progress]="40"`; ohne ihn läuft der Balken einfach durch.
+- **Button „Erneut versuchen“:** Nach einem Fehler von `loadMore` ruft er `retryLoad()` auf. Bei `dataError` erscheint er, wenn an `[retry]` eine Funktion gebunden ist (Aufruf ohne `this`: Pfeilfunktion verwenden).
+- **Eigener Inhalt** pro Status: `<tr statusRow><ng-template statusTemplate="empty" let-text let-hint="hint">…</ng-template></tr>`. Außerdem verfügbar: `empty` (gar keine Zeilen), `error` und `retry`.
+- **Styling:** `--dh-status-color`, `--dh-accent` (Ladekringel und Balken), `--dh-progress-height` (Default `4px`) und die Klassen `.dh-status`, `.dh-status-text`, `.dh-status-hint`, `.dh-status-retry`, `.dh-spinner`, `.dh-progress`; in einer leeren Liste hat die Zeile `.dh-status-empty`.
+- Die Zeile geht über die sichtbaren Spalten bzw. die Zellen der Kopfzeile; `[colspan]` setzt eine andere Zahl. Den Status gibt es auch als Signal `status` an der Viewport-Direktive.
 
 ## Suche
 
@@ -430,7 +474,9 @@ Texte nur für Screenreader stehen in Elementen mit der Klasse `.dh-visually-hid
 | `loadMore` | `null` | Funktion zum Nachladen, siehe [Nachladen](#nachladen). |
 | `loadMoreThreshold` | `20` | Nachladen, wenn das Ende des gerenderten Bereichs höchstens so viele Einträge vor dem Datenende liegt. |
 | `hasMore` | `true` | `false`: alles geladen, `loadMore` wird nicht mehr aufgerufen. |
-| `loadingIndicatorDelay` | `300` | Nach so vielen ms Laden erscheint `*loadingRow`. |
+| `loadingIndicatorDelay` | `300` | Nach so vielen ms Laden zeigen `statusRow` oder `*loadingRow` es an. |
+| `dataLoading` | `false` | Die App lädt die Daten gerade selbst. |
+| `dataError` | `null` | Fehler beim eigenen Laden der App. |
 
 `(scrolledIndexChange)` am Viewport liefert die erste sichtbare Zeile (unter dem Sticky-Header).
 
@@ -447,7 +493,7 @@ Texte nur für Screenreader stehen in Elementen mit der Klasse `.dh-visually-hid
 | `getOffsetOfIndex(index)` | Logischer Offset einer Zeile. |
 | `getMetrics()` | Zustand zum Debuggen: gerenderter Bereich, gemessene Zeilen, Schätzung, logische und physische Höhe, Kompressionsfaktor. |
 
-Signale: `loading` (ein `loadMore`-Aufruf läuft), `loadingRowVisible` (die Lade-Zeile ist zu sehen), `loadError` (Fehler des letzten fehlgeschlagenen `loadMore`-Aufrufs, sonst `null`).
+Signale: `status` (`'loading'`, `'empty'`, `'error'` oder `null`, siehe [Laden, keine Daten, Fehler](#laden-keine-daten-fehler)), `loading` (ein `loadMore`-Aufruf läuft oder `dataLoading` ist gesetzt), `loadingRowVisible` (die Lade-Zeile ist zu sehen), `loadError` (Fehler des letzten fehlgeschlagenen `loadMore`-Aufrufs, sonst `null`).
 
 ## Hinweise und Grenzen
 

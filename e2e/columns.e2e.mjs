@@ -47,7 +47,7 @@ async function layout(page) {
       tableWidth: table.getBoundingClientRect().width,
       rows,
       headBottom: ths[0].getBoundingClientRect().bottom - vp.getBoundingClientRect().top,
-      stored: localStorage.getItem('dh-columns:demo-table'),
+      stored: localStorage.getItem('demo-table'),
       focused: document.activeElement?.dataset?.dhColumn ?? null,
     };
   });
@@ -177,11 +177,13 @@ async function resizing(page) {
     ),
   );
 
-  // Double click resets to the definition width.
+  // Shift + double click resets to the definition width.
   const box = await headerBox(page, 'num');
+  await page.keyboard.down('Shift');
   await page.mouse.dblclick(box.x + box.width - 3, box.y + box.height / 2);
+  await page.keyboard.up('Shift');
   await settle(page);
-  check('double click on the handle resets the width', near((await layout(page)).widths.num, 90));
+  check('Shift + double click on the handle resets the width', near((await layout(page)).widths.num, 90));
 }
 
 async function reordering(page) {
@@ -676,6 +678,71 @@ async function lateTitle(page) {
   check('the arrow is in front of a title that comes later', gaps.every((g) => near(g, 4)), gaps.join(', '));
 }
 
+/** Fitting columns to their content, like in Excel. */
+async function autoFit(page) {
+  console.log('\nAuto fit');
+  await page.reload();
+  await page.waitForSelector('tbody tr[aria-rowindex]');
+  await page.evaluate(() => (document.querySelector('cdk-virtual-scroll-viewport').scrollTop = 3000));
+  await settle(page, 300);
+  const read = () =>
+    page.evaluate(() => {
+      const vp = document.querySelector('cdk-virtual-scroll-viewport');
+      // Room between the text and the padding, and the number of lines.
+      const space = (cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        const s = getComputedStyle(cell);
+        const c = cell.getBoundingClientRect();
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+        return {
+          room: c.right - parseFloat(s.paddingRight) - Math.max(...rects.map((r) => r.right)),
+          lines: Math.round(range.getBoundingClientRect().height / 19.6),
+        };
+      };
+      const rows = [...vp.querySelectorAll('tbody tr[aria-rowindex]')];
+      const column = (key) => {
+        const i = [...vp.querySelectorAll('thead th')].findIndex((th) => th.dataset.dhColumn === key);
+        const cells = rows.map((tr) => space(tr.children[i]));
+        return { room: Math.min(...cells.map((c) => c.room)), lines: Math.max(...cells.map((c) => c.lines)) };
+      };
+      return {
+        name: column('name'),
+        amount: column('amount'),
+        cut: [...vp.querySelectorAll('thead .dh-col-title-cut')].map((th) => th.dataset.dhColumn),
+        scrollTop: vp.scrollTop,
+        overflow: vp.scrollWidth - vp.clientWidth,
+        tables: document.querySelectorAll('cdk-virtual-scroll-viewport table').length,
+      };
+    });
+  await resize(page, 'name', -90);
+  await resize(page, 'amount', 120);
+  const before = await layout(page);
+  const top0 = await read();
+  check('narrow column wraps before', top0.name.lines > 1, JSON.stringify(top0));
+
+  const box = await headerBox(page, 'name');
+  await page.mouse.dblclick(box.x + box.width - 3, box.y + box.height / 2);
+  await settle(page, 350);
+  const one = await layout(page);
+  let r = await read();
+  check('double click on the border: one line, no spare room', r.name.lines === 1 && r.name.room >= 0 && r.name.room < 25, JSON.stringify(r));
+  check('… only this column changes', near(one.widths.amount, before.widths.amount) && near(one.widths.num, before.widths.num), JSON.stringify(one.widths));
+
+  await page.click('[data-test=autofit-columns]');
+  await settle(page, 350);
+  const all = await layout(page);
+  r = await read();
+  check('all columns: no line breaks in the short ones, no title cut off', r.name.lines === 1 && r.amount.lines === 1 && !r.cut.length, JSON.stringify(r));
+  check('the long column gets the free room, no sideways scrolling', all.widths.text > 600 && r.overflow === 0 && aligned(all), JSON.stringify(all.widths));
+  check('no copy of the table is left', r.tables === 1);
+  check('the widths are stored', near(storedWidths(all).name, all.widths.name), JSON.stringify(storedWidths(all)));
+  await page.click('[data-test=reset-columns]');
+  await settle(page, 350);
+  const reset = await layout(page);
+  check('reset goes back to the defined widths', near(reset.widths.name, 150) && reset.stored === null, JSON.stringify(reset.widths));
+}
+
 async function gripAndSort(page) {
   console.log('\nDrag symbol and sorting');
   // Text column: wide, so there is room. Hovering tells sorting (title) and dragging (rest) apart.
@@ -916,7 +983,7 @@ page.on(
   (m) => (m.type() === 'error' || m.type() === 'warning') && errors.push(m.text()),
 );
 await page.goto(URL);
-await page.evaluate(() => localStorage.removeItem('dh-columns:demo-table'));
+await page.evaluate(() => localStorage.removeItem('demo-table'));
 await page.reload();
 await page.waitForSelector('tbody tr[aria-rowindex]');
 await settle(page, 300);
@@ -936,6 +1003,7 @@ try {
   await sortInAutoLayout(page);
   await scrollInAutoLayout(page);
   await lateTitle(page);
+  await autoFit(page);
 } finally {
   console.log('');
   check('no console errors or warnings', errors.length === 0, errors.slice(0, 3).join(' | '));

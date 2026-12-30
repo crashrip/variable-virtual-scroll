@@ -114,7 +114,6 @@ table.grid {
 .status.overdue { background: #fee2e2; }
 
 /* Loading row (*loadingRow) while the simulated server answers. */
-.loading-row td,
 .loading-card {
   color: #4b5563;
   font-style: italic;

@@ -11,6 +11,7 @@ import {
   DYNAMIC_HEIGHT_SEARCH,
   DynamicHeightDirective,
   type LoadMoreFn,
+  type LoadingIndicator,
   type SearchHit,
 } from 'variable-virtual-scroll';
 
@@ -71,11 +72,7 @@ export interface RowContext<T> {
               *ngTemplateOutlet="rowTemplate(); context: { $implicit: row, index: i }"
             />
           </ng-container>
-          <tr *loadingRow class="loading-row" data-test="loading-row">
-            <td [attr.colspan]="cols.visibleColumns().length">
-              <span class="spinner" aria-hidden="true"></span> Lade weitere Einträge …
-            </td>
-          </tr>
+          <tr statusRow [indicator]="indicator()" data-test="status-row"></tr>
         </tbody>
       </table>
     </cdk-virtual-scroll-viewport>
@@ -91,6 +88,7 @@ export class DemoTable<T> {
   readonly storageKey = input<string>();
   readonly loadMore = input<LoadMoreFn | null>(null);
   readonly hasMore = input(true);
+  readonly indicator = input<LoadingIndicator>('spinner');
   readonly searchHits = input<readonly SearchHit[] | null>(null);
   readonly searchPending = input(false);
   readonly query = model('');
